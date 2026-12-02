@@ -101,7 +101,7 @@ function FeedCard({ x, rosterByName, onOpen, me, toast, onChanged }) {
   }
 
   return (
-    <li className="fc">
+    <li className={'fc' + (s === 'done' ? ' fc-fin' : '')}>
       <button type="button" className="fc-open" onClick={() => onOpen(r.id)}>
         <div className="fc-head">
           <Avatar name={r.name} color={personColor(owner)} size={46} />

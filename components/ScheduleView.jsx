@@ -5,7 +5,8 @@ import { Chip } from './ui';
 import { TEAMS, SMAP, TEAM_MAP, teamColor } from '@/lib/shared/constants';
 import { isDropped } from '@/lib/shared/model';
 
-/* 막대 색 = 요청한 팀 색 (디자인·VMD·개발). 팀·검토중·진행중 모두 같은 모양(선명한 테두리 + 연한 면 — 11-18 피드백), 완료는 회색 ✓, 보류는 흐리게 */
+/* 막대 색 = 요청한 팀 색 (디자인·VMD·개발). 검토중·진행중 = 팀 색으로 꽉 채우고 흰 글자 (12-02 사용자 "투명보단 색깔 있게" — Flow 달력처럼),
+   보류 = 흰 바탕 + 팀 색 점선, 완료 = 연회색 ✓. 예전(11-18 ~ 12-02)엔 선명한 테두리 + 연한 면이었음 */
 const DONE_COLOR = '#B0B8C1';
 const barColor = (x) => (x.s === 'done' ? DONE_COLOR : teamColor(x.team));
 /* 검토중은 따로 클래스를 붙이지 않음 — 예전 ' rv' 가 수정 요청 상자 .rv(왼쪽 50px · 세로 배치)와 이름이 겹쳐
@@ -57,19 +58,20 @@ function Calendar({ month, ids, onOpen, whoSel }) {
             const dr = draft;
             const showDm = dr && dr >= p.s && dr <= p.e && dr >= wsS && dr <= weS;
             const dc = showDm ? dstr.indexOf(dr) : 0;
+            const at = (c) => `${(((c - p.sc + 0.5) / (p.ec - p.sc + 1)) * 100).toFixed(1)}%`;
             return (
               <button
                 key={r.id}
                 type="button"
-                className={'cbar' + (p.s < wsS ? ' cl' : '') + (p.e > weS ? ' cr' : ' end') + barCls(p.x)}
+                className={'cbar' + (p.s < wsS ? ' cl' : '') + (p.e > weS ? ' cr' : ' cbar-end') + barCls(p.x)}
                 style={{ '--c': barColor(p.x), gridColumn: `${p.sc + 1} / ${p.ec + 2}`, gridRow: p.L + 2 }}
                 title={`${teamsText(p.x) ? '[' + teamsText(p.x) + '] ' : ''}${r.title} · ${fmt(p.s)} ~ ${fmt(p.e)} 라이브 · ${who ? '담당 ' + who : '미배정'} · ${SMAP[s]?.label || ''}`}
                 onClick={() => onOpen(r.id)}
               >
                 <span className="t">{s === 'done' ? '✓ ' + r.title : r.title}</span>
                 {s !== 'done' && coTeams(p.x).map((t) => <i key={t} className="co-tag" style={{ '--c2': TEAM_MAP[t].color }} title={`${t} 함께`}>{`+${t}`}</i>)}
-                <span className={'who' + (who ? '' : ' none')}>{s === 'done' ? '완료' : who || '미배정'}</span>
-                {showDm && <span className="dm" style={{ left: `${(((dc - p.sc + 0.5) / (p.ec - p.sc + 1)) * 100).toFixed(1)}%` }} />}
+                <span className={'who' + (who || s === 'done' ? '' : ' none')}>{s === 'done' ? '완료' : s === 'hold' ? `보류 · ${who || '미배정'}` : who || '미배정'}</span>
+                {showDm && <span className="dm" style={{ left: at(dc) }} />}
               </button>
             );
           })}
@@ -136,12 +138,11 @@ function Timeline({ month, rows, onOpen }) {
             <div key={r.id + 't'} className="track">
               {cells}
               {today >= mStart && today <= mEnd && <div className="tdl" style={{ left: idx(today) * W + W / 2 - 1 }} />}
-              <div className={'bar' + (start < mStart ? ' cl' : '') + (live > mEnd ? ' cr' : '') + barCls(x)} style={{ '--c': barColor(x), left: a * W + 2, width: Math.max(1, b - a + 1) * W - 4 }} title={`${r.title} · ${fmt(start)}~${fmt(live)}`} onClick={() => onOpen(r.id)}>
-                {s === 'done' ? '✓ ' + r.title + ' · 완료' : r.title + ' · ' + (who || '미배정')}
+              <div className={'bar' + (start < mStart ? ' cl' : '') + (live > mEnd ? ' cr' : ' cbar-end') + barCls(x)} style={{ '--c': barColor(x), left: a * W + 2, width: Math.max(1, b - a + 1) * W - 4 }} title={`${r.title} · ${fmt(start)}~${fmt(live)}`} onClick={() => onOpen(r.id)}>
+                <span className="t">{s === 'done' ? '✓ ' + r.title + ' · 완료' : r.title + ' · ' + (s === 'hold' ? '보류 · ' : '') + (who || '미배정')}</span>
               </div>
-              {/* ◆ 시안 · ● 라이브는 막대 위 그 날짜 칸 가운데 (12-02: 막대 안에 있으면 제목 글자를 가려서) */}
+              {/* ◆ 시안은 막대 위 그 날짜 칸 가운데 (12-02: 막대 안에 있으면 제목 글자를 가려서). 라이브는 막대 끝 안쪽 흰 점(.cbar-end) — 달력과 같게 */}
               {draft && draft >= mStart && draft <= mEnd && <div className="mk" style={{ left: idx(draft) * W + W / 2 - 3.5 }} title={`시안 ${fmt(draft)}`} />}
-              {live <= mEnd && <div className="lv" style={{ left: idx(live) * W + W / 2 - 3.5 }} title={`라이브 ${fmt(live)}`} />}
             </div>,
           ];
         })}
@@ -189,7 +190,7 @@ export default function ScheduleView({ rows, onOpen }) {
         </div>
         <div className="legend">
           {TEAMS.map((t) => <span key={t.k}><i style={{ '--c': t.color }} />{t.k}</span>)}
-          <span><i style={{ '--c': DONE_COLOR }} />완료</span>
+          <span><i className="hold" />보류</span><span><i className="done" />완료</span>
           <span><i className="dia" />시안</span><span><i className="live" />라이브</span>
         </div>
       </div>
@@ -201,7 +202,7 @@ export default function ScheduleView({ rows, onOpen }) {
       ) : (
         <Timeline month={month} rows={ids} onOpen={onOpen} />
       )}
-      <p className="gnote">막대는 작업 시작일(담당 팀 확정, 없으면 접수일)부터 라이브 날짜까지이고, 막대가 끝나는 날이 라이브입니다. ◆는 시안 공유일입니다. 막대 색은 요청한 팀(디자인 · VMD · 개발)이고, 모든 팀이 같은 모양(선명한 테두리 · 연한 면)이며, 보류는 흐리게, 완료는 회색 ✓ 막대로 계속 보이며, 취소·철회된 요청만 빠집니다. 막대를 누르면 상세 내용이 열려요.</p>
+      <p className="gnote">막대는 작업 시작일(담당 팀 확정, 없으면 접수일)부터 라이브 날짜까지이고, 막대가 끝나는 날이 라이브입니다. ◆는 시안 공유일입니다. 막대 색은 요청한 팀(디자인 · VMD · 개발)이고, 보류는 점선 막대, 완료는 회색 ✓ 막대로 계속 보이며, 취소·철회된 요청만 빠집니다. 막대를 누르면 상세 내용이 열려요.</p>
     </section>
   );
 }
