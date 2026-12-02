@@ -1,0 +1,107 @@
+'use client';
+/* 확인할 일 (2026-12-02) — 헤더 종 옆
+   사용자: "요청을 완료 처리 안 한 건은 (피드백 이후) 완료 처리 안 한 게 있다는 걸 접속할 때마다 퀵메뉴 쪽에서 팝업으로 계속 노출 — 1차 · 2차 확인까지"
+   내가 요청한 업무 중 담당 팀이 완성본 · 완료 보고 · 수정 반영을 보냈는데 아직 [확인 완료]를 안 누른 것 (needsConfirm).
+   - 접속할 때마다(페이지를 새로 열 때) 한 번 자동으로 펼침 · 새 항목이 생기면(2차 완성본 등) 다시 펼침 · 닫으면 칩만 남음
+   - 요청서 작성 · 요청 상세가 열려 있을 땐 기다렸다가 닫힌 뒤에 펼침
+   - [확인 완료]는 바로 누를 수 있음 · 반영된 수정 요청은 요청을 열어 수정 요청마다 확인 */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from './ui';
+import { api } from '@/lib/client/api';
+import { needsConfirm } from '@/lib/shared/revs';
+import { fmtKst } from '@/lib/shared/dates';
+import { teamsLabel } from '@/lib/shared/constants';
+
+const keyOf = (id, n) => `${id}:${n.k}:${n.round ?? n.n ?? ''}`;
+
+export default function ConfirmTodo({ rows, loaded, hold, onOpen, toast, onChanged }) {
+  const items = useMemo(() => rows
+    .filter((x) => x.r.mine)
+    .map((x) => ({ x, n: needsConfirm(x.r, x.s) }))
+    .filter((y) => y.n)
+    .sort((a, b) => (b.x.r.updatedAt || '').localeCompare(a.x.r.updatedAt || '')), [rows]);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState('');
+  const seen = useRef(null);
+  const later = useRef(false);
+  const box = useRef(null);
+
+  // 접속할 때 한 번 · 새 항목이 생기면 다시 펼침 (다른 창이 열려 있으면 닫힌 뒤에)
+  useEffect(() => {
+    if (!loaded) return;
+    if (!seen.current) seen.current = new Set();
+    const keys = items.map((y) => keyOf(y.x.r.id, y.n));
+    const fresh = keys.filter((k) => !seen.current.has(k));
+    keys.forEach((k) => seen.current.add(k));
+    if (!fresh.length) return;
+    if (hold) later.current = true;
+    else setOpen(true);
+  }, [items, loaded, hold]);
+  useEffect(() => {
+    if (hold || !later.current) return;
+    later.current = false;
+    if (items.length) setOpen(true);
+  }, [hold, items.length]);
+  useEffect(() => { if (!items.length) setOpen(false); }, [items.length]);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e) => { if (!box.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', off);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', off); document.removeEventListener('keydown', esc); };
+  }, [open]);
+
+  if (!items.length) return null;
+
+  async function confirm(id) {
+    setBusy(id);
+    try {
+      await api(`/api/requests/${id}`, { method: 'PATCH', body: { action: 'confirm' } });
+      toast('확인 완료 — 이 업무는 완료됐어요. 담당 팀에 알림이 갔어요.');
+      onChanged();
+    } catch (e) {
+      toast(e?.message || '확인 완료를 저장하지 못했어요.');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  return (
+    <div className="todo" ref={box}>
+      <button type="button" className="todo-btn" aria-expanded={open} aria-label={`확인할 일 ${items.length}건`} onClick={() => setOpen((v) => !v)}>
+        <Icon name="check" size={16} />
+        <span className="todo-k">확인할 일</span>
+        <span className="todo-n mono">{items.length}</span>
+      </button>
+      {open && (
+        <div className="todo-pop" role="dialog" aria-label="확인할 일">
+          <div className="todo-head">
+            <b>확인할 일 <span className="mono">{items.length}</span>건</b>
+            <button type="button" className="btn ghost icon-btn" aria-label="닫기" onClick={() => setOpen(false)}><Icon name="close" size={16} /></button>
+          </div>
+          <p className="todo-sub">담당 팀이 결과를 보냈어요. 보고 괜찮으면 [확인 완료]를 눌러 주세요 — 누르면 그 업무는 완료돼요. 고칠 곳이 있으면 열어서 수정 요청으로 남겨 주세요.</p>
+          <ul className="todo-list">
+            {items.map(({ x, n }) => {
+              const when = [x.r.results?.at, x.r.reported?.at].filter(Boolean).sort().pop();
+              return (
+                <li key={x.r.id}>
+                  <button type="button" className="todo-open" onClick={() => { setOpen(false); onOpen(x.r.id); }}>
+                    <b>{x.r.title}</b>
+                    <span>{n.label} · {teamsLabel(x.r) || '담당 팀'}</span>
+                    {when && <small className="mono">{fmtKst(when)} 받음</small>}
+                  </button>
+                  {n.k === 'revs' ? (
+                    <button type="button" className="btn sm" onClick={() => { setOpen(false); onOpen(x.r.id); }}>열어서 확인</button>
+                  ) : (
+                    <button type="button" className="btn primary sm" disabled={!!busy} onClick={() => confirm(x.r.id)}>{busy === x.r.id ? '저장 중…' : '확인 완료'}</button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

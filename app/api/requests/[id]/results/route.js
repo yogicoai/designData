@@ -1,6 +1,8 @@
+import { after } from 'next/server';
 import { getDb } from '@/lib/server/db';
 import { getSession, json, fail, handle } from '@/lib/server/auth';
 import { listResults, saveResultSummary } from '@/lib/server/requests';
+import { notifyOwner } from '@/lib/server/push';
 import { store, join, OUT_DIR, roundName, uploadName, folderLinks, ensureRequestFolders } from '@/lib/server/storage';
 
 const LOCAL_MAX = 2 * 1024 * 1024 * 1024;
@@ -13,10 +15,24 @@ export const GET = handle(async (req, { params }) => {
   const r = await db.collection('requests').findOne({ _id: id });
   if (!r) return fail('not_found', '요청서를 찾을 수 없어요.', 404);
   const res = await listResults(r);
-  await saveResultSummary(db, r, res);
+  const grew = await saveResultSummary(db, r, res, session);
+  if (grew) {
+    const send = await notifyOwner(db, r, 'results', session.uid, grew);
+    if (send) after(send);
+  }
+  /* 다음에 올릴 차수 (12-02 사용자: "수정 요청이 없는데 왜 2차 완성본까지 있어야 하니")
+     최신 완성본을 보고 남긴 수정 요청이 아직 반영 전(요청됨·확인함·수정 중)이면 → 다음 차수(수정 반영본)
+     아니면 → 지금 차수에 더함. 비어 있는 차수 폴더는 셈에서 뺌 */
+  const latest = Math.max(0, ...res.rounds.filter((g) => g.n && g.files.length).map((g) => g.n));
+  const pend = latest
+    ? await db.collection('posts').countDocuments({ rid: id, depth: 0, rev: true, deleted: { $ne: true }, rs: { $in: ['open', 'seen', 'doing', null] }, round: { $gte: latest } })
+    : 0;
   const st = store();
   return json(session, {
     ...res,
+    latest,
+    target: pend ? latest + 1 : latest || 1,
+    pendingRevs: pend,
     uploadMax: st.kind === 'dropbox' ? st.DIRECT_MAX : LOCAL_MAX,
     ...(session.isAdmin && r.folder ? { folder: r.folder, ...folderLinks(r.folder) } : {}),
   });

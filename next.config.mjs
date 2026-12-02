@@ -13,6 +13,12 @@ const nextConfig = {
   // sharp(네이티브)·exceljs 는 번들하지 않고 node_modules 에서 씀.
   // sanitize-html 은 번들에 넣음 — 최신판(2.18)이 ESM 전용 htmlparser2 를 require 해서, 밖에 두면 서버 Node 버전·파일 추적에 따라 불러오다 죽을 수 있음
   serverExternalPackages: ['exceljs', 'sharp'],
+  // 사용 방법 안내 그림 — /api/guide/[name] 이 파일을 직접 읽으므로(추적 안 됨) 함수에 같이 묶음 (12-02)
+  outputFileTracingIncludes: { '/api/guide/*': ['./assets/guide/*.jpg'] },
+  // 서비스 워커(알림·앱 설치)는 늘 새 판을 받게
+  async headers() {
+    return [{ source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' }, { key: 'Content-Type', value: 'application/javascript; charset=utf-8' }] }];
+  },
 };
 
 export default nextConfig;

@@ -7,6 +7,7 @@ import { store } from '@/lib/server/storage';
    ?dl=1 = 내려받기 (로컬은 attachment + 저장된 파일 이름) */
 export const GET = handle(async (req, { params }) => {
   const { id } = await params;
+  await getSession(); // 로그인한 사람만
   if (!/^[a-f0-9]{24}$/.test(id)) return fail('not_found', '이미지를 찾을 수 없어요.', 404);
   const db = await getDb();
   const f = await db.collection('files').findOne({ _id: id });

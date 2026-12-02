@@ -1,42 +1,62 @@
 'use client';
-/* 디자인 요청 데스크 — 상단 탭(작성/현황/일정표/문서 보관) + 상세 서랍 */
+/* 디자인 요청 데스크 — 로그인 → 상단 탭(작성/현황/일정표/문서 보관) + 상세 서랍.
+   2026-12-01: 개인 계정 로그인 · 계정 메뉴(알림·앱 설치·비밀번호·계정 관리) · 알림을 누르면 그 요청이 열림 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import RequestForm from './RequestForm';
 import ListView from './ListView';
+import FeedView from './FeedView';
+import MyWorkView, { toMe } from './MyWorkView';
 import Drawer from './Drawer';
 import ScheduleView from './ScheduleView';
 import ArchiveView from './ArchiveView';
-import RosterEditor from './RosterEditor';
-import TeamLogin from './TeamLogin';
+import UsersEditor from './UsersEditor';
+import LoginScreen, { PasswordFields } from './LoginScreen';
+import AccountMenu from './AccountMenu';
+import NoticeBell from './NoticeBell';
+import ConfirmTodo from './ConfirmTodo';
+import ReportView from './ReportView';
 import { Icon, Toast, AlertBox, Lightbox } from './ui';
 import { api, downloadExport } from '@/lib/client/api';
-import { SCOPES, teamOf } from '@/lib/shared/constants';
+import { store } from '@/lib/client/store';
+import { registerSW, pushStatus, enablePush, disablePush, syncPush, currentEndpoint } from '@/lib/client/push';
+import { SCOPES, teamOf, teamsOf } from '@/lib/shared/constants';
 import { monthKey } from '@/lib/shared/dates';
 import { statusOf, liveOf, startOf, draftOf, assigneeOf, safeName, isOpenStatus } from '@/lib/shared/model';
 
 const POLL_MS = 15000;
-const VIEWS = ['new', 'list', 'schedule', 'archive'];
+const VIEWS = ['feed', 'mine', 'list', 'schedule', 'archive', 'report']; // report = 리포트(담당 팀 · 마스터 · 임원, 헤더 종 옆 버튼) // 12-02 Flow 처럼: 피드가 첫 화면, 요청서 작성은 팝업(#new 로 와도 팝업)
+const ASK_KEY = 'drq-push-ask'; // '알림 켜기' 안내를 닫은 날
+
+/* 알림·주소의 ?open=<요청 id> */
+const openParam = (url) => { try { return new URL(url, location.href).searchParams.get('open') || ''; } catch { return ''; } };
 
 export default function DeskApp() {
-  const [data, setData] = useState({ loaded: false, requests: [], reviews: {}, roster: [] });
-  const [me, setMe] = useState({ uid: '', isAdmin: false, teamLogin: true });
+  const [auth, setAuth] = useState('loading'); // loading | login | change | ok
+  const [data, setData] = useState({ loaded: false, requests: [], reviews: {}, roster: [], notices: { unread: 0, items: [] } });
+  const [me, setMe] = useState({ uid: '', isAdmin: false });
   const [hash, setHash] = useState('');
   const [banner, setBanner] = useState('');
   const [toastMsg, setToastMsg] = useState('');
   const [openId, setOpenId] = useState(null);
-  const [panel, setPanel] = useState(null); // 'roster' | 'login'
+  const [panel, setPanel] = useState(null); // 'users' | 'password'
   const [editing, setEditing] = useState(null); // { id, orig }
   const [pipeFilter, setPipeFilter] = useState('');
   const [alert, setAlert] = useState(null);
   const [zoom, setZoom] = useState(null);
   const [home, setHome] = useState(0); // 로고 누를 때마다 +1 → 각 화면을 처음 상태로
+  const [compose, setCompose] = useState(null); // 요청서 작성 팝업 { mode: 'quick' | 'project', n }
+  const [push, setPush] = useState('off');
+  const [askPush, setAskPush] = useState(false);
+  const [install, setInstall] = useState('hidden'); // ready | manual | installed | hidden
   const rev = useRef('');
   const toastT = useRef(null);
+  const pendingOpen = useRef('');
+  const installEvt = useRef(null);
 
   const toast = useCallback((msg) => {
     setToastMsg(msg);
     clearTimeout(toastT.current);
-    toastT.current = setTimeout(() => setToastMsg(''), 2600);
+    toastT.current = setTimeout(() => setToastMsg(''), 2800);
   }, []);
 
   /* ---------- 데이터 ---------- */
@@ -44,21 +64,108 @@ export default function DeskApp() {
     try {
       const j = await api('/api/state' + (force || !rev.current ? '' : '?rev=' + encodeURIComponent(rev.current)));
       setMe(j.me);
+      if (j.mustChange) { setAuth('change'); return; }
       rev.current = j.rev;
-      if (!j.unchanged) setData({ loaded: true, requests: j.requests, reviews: j.reviews, roster: j.roster });
+      if (!j.unchanged) setData({ loaded: true, requests: j.requests, reviews: j.reviews, roster: j.roster, notices: j.notices || { unread: 0, items: [] } });
+      setAuth('ok');
       setBanner((b) => (b.startsWith('요청 데이터') ? '' : b));
     } catch (e) {
+      if (e?.code === 'login') { rev.current = ''; setAuth('login'); return; }
+      if (e?.code === 'pw_change') { setAuth('change'); return; }
+      setAuth((a) => (a === 'loading' ? 'ok' : a));
       setBanner(e?.code === 'no_db' ? e.message : '요청 데이터를 불러오지 못했어요. 네트워크 상태를 확인해 주세요.');
     }
   }, []);
 
   useEffect(() => {
+    pendingOpen.current = openParam(location.href);
     refresh(true);
     const t = setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, POLL_MS);
     const onFocus = () => refresh();
     window.addEventListener('focus', onFocus);
-    return () => { clearInterval(t); window.removeEventListener('focus', onFocus); };
+    // 다른 요청이 로그인 만료(401)·비밀번호 변경 필요를 만나면 화면 전환
+    const onAuth = (e) => { if (e.detail === 'login') { rev.current = ''; setAuth('login'); } else if (e.detail === 'pw_change') setAuth('change'); };
+    window.addEventListener('drq-auth', onAuth);
+    return () => { clearInterval(t); window.removeEventListener('focus', onFocus); window.removeEventListener('drq-auth', onAuth); };
   }, [refresh]);
+
+  /* ---------- 앱 설치 · 서비스 워커 · 알림 ---------- */
+  useEffect(() => {
+    registerSW();
+    const standalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone;
+    setInstall(standalone ? 'installed' : 'manual');
+    const onPrompt = (e) => { e.preventDefault(); installEvt.current = e; setInstall('ready'); };
+    const onInstalled = () => { installEvt.current = null; setInstall('installed'); };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    window.addEventListener('appinstalled', onInstalled);
+    // 알림을 눌렀는데 앱이 이미 열려 있으면 → 서비스 워커가 알려 줌
+    const onMsg = (e) => { if (e.data?.type === 'open') { const id = openParam(e.data.url); if (id) { pendingOpen.current = id; refresh(true); } } };
+    navigator.serviceWorker?.addEventListener('message', onMsg);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt);
+      window.removeEventListener('appinstalled', onInstalled);
+      navigator.serviceWorker?.removeEventListener('message', onMsg);
+    };
+  }, [refresh]);
+
+  /* 로그인하면: 이미 알림을 허용한 기기는 지금 사람으로 다시 등록, 아니면 '알림 켜기' 안내 */
+  useEffect(() => {
+    if (auth !== 'ok' || !me.uid) return;
+    let gone = false;
+    (async () => {
+      await syncPush(me.vapid);
+      const st = await pushStatus(me.vapid);
+      if (gone) return;
+      setPush(st);
+      const asked = store.get(ASK_KEY);
+      setAskPush(st === 'off' && asked !== me.uid);
+    })();
+    return () => { gone = true; };
+  }, [auth, me.uid, me.vapid]);
+
+  async function togglePush(on) {
+    setPush('busy');
+    try {
+      if (on) { await enablePush(me.vapid); toast('알림을 켰어요. 새 소식이 오면 윈도우 알림 창으로 알려 드려요.'); }
+      else { await disablePush(); toast('이 기기의 알림을 껐어요.'); }
+    } catch (e) {
+      toast(e?.message || '알림을 바꾸지 못했어요.');
+    }
+    setPush(await pushStatus(me.vapid));
+    setAskPush(false);
+    store.set(ASK_KEY, me.uid);
+  }
+
+  async function doInstall() {
+    const ev = installEvt.current;
+    if (ev) {
+      ev.prompt();
+      const { outcome } = await ev.userChoice.catch(() => ({}));
+      installEvt.current = null;
+      setInstall(outcome === 'accepted' ? 'installed' : 'manual');
+      if (outcome === 'accepted') toast('설치했어요. 바탕화면·시작 메뉴의 ‘요청 데스크’로 열 수 있어요.');
+      return;
+    }
+    setAlert({ title: '앱으로 설치하기', msg: '크롬·엣지 주소창 오른쪽의 설치 아이콘(모니터 모양)을 누르거나, 브라우저 메뉴(⋮ 또는 …) → ‘앱’ → ‘이 사이트를 앱으로 설치’를 눌러 주세요. 설치하면 바탕화면·작업표시줄에서 바로 열려요.' });
+  }
+
+  /* ---------- 로그인 · 로그아웃 ---------- */
+  async function loggedIn(j) {
+    rev.current = '';
+    if (j?.mustChange) { setAuth('change'); return; }
+    await refresh(true);
+  }
+  async function logout() {
+    const endpoint = await currentEndpoint();
+    await api('/api/auth/logout', { method: 'POST', body: { endpoint } }).catch(() => {});
+    rev.current = '';
+    setOpenId(null);
+    setPanel(null);
+    setEditing(null);
+    setData({ loaded: false, requests: [], reviews: {}, roster: [], notices: { unread: 0, items: [] } });
+    setMe({ uid: '', isAdmin: false });
+    setAuth('login');
+  }
 
   /* ---------- 화면 전환 (#new #list #schedule #archive) ---------- */
   useEffect(() => {
@@ -67,20 +174,35 @@ export default function DeskApp() {
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
-  const view = VIEWS.includes(hash) && (hash !== 'archive' || me.isAdmin) ? hash : me.isAdmin ? 'list' : 'new';
+  const view = VIEWS.includes(hash) && (hash !== 'archive' || me.isAdmin) && (hash !== 'report' || me.report) ? hash : 'feed';
   const go = useCallback((v) => { location.hash = v; }, []);
+  // 예전 주소 #new = 작성 팝업 열기
+  useEffect(() => {
+    if (hash !== 'new' || auth !== 'ok') return;
+    history.replaceState(null, '', location.pathname + location.search + '#feed');
+    setHash('feed');
+    setCompose((c) => c || { mode: undefined, n: Date.now() });
+  }, [hash, auth]);
+  const openCompose = useCallback((mode) => { setOpenId(null); setCompose({ mode, n: Date.now() }); }, []);
+  const closeCompose = () => {
+    if (editing && !window.confirm('수정 중인 내용은 저장되지 않아요. 닫을까요?')) return;
+    setEditing(null);
+    setCompose(null);
+  };
+  const goFromForm = (v) => { setCompose(null); setEditing(null); go(v); };
 
-  /* 로고 → 첫 화면 (요청자 = 요청서 작성, 디자인팀 = 요청 현황). 열린 창·필터는 닫고 처음 상태로 */
+  /* 로고 → 첫 화면 (요청자 = 요청서 작성, 담당 팀 = 요청 현황). 열린 창·필터는 닫고 처음 상태로 */
   const goHome = (e) => {
     e.preventDefault();
     if (editing && !window.confirm('수정 중인 내용은 저장되지 않아요. 첫 화면으로 갈까요?')) return;
     setEditing(null);
+    setCompose(null);
     setOpenId(null);
     setPanel(null);
     setZoom(null);
     setPipeFilter('');
     setHome((n) => n + 1);
-    if (location.hash) history.pushState(null, '', location.pathname + location.search);
+    if (location.hash || location.search) history.pushState(null, '', location.pathname);
     setHash('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -88,24 +210,49 @@ export default function DeskApp() {
   const rows = useMemo(() => data.requests.map((r) => {
     const rv = data.reviews[r.id] || {};
     const who = assigneeOf(r, rv);
-    return { r, rv, s: statusOf(r, rv), live: liveOf(r, rv), start: startOf(r, rv), draft: draftOf(r, rv), who, team: teamOf(r, who) };
+    const team = teamOf(r, who);
+    const teams = teamsOf(r);
+    return { r, rv, s: statusOf(r, rv), live: liveOf(r, rv), start: startOf(r, rv), draft: draftOf(r, rv), who, team, teams: teams.length ? teams : team ? [team] : [] };
   }), [data]);
   const rowMap = useMemo(() => new Map(rows.map((x) => [x.r.id, x])), [rows]);
   const nOpen = rows.filter((x) => isOpenStatus(x.s)).length;
 
+  /* ---------- 알림함 ---------- */
+  const onNoticeRead = useCallback(() => { refresh(); }, [refresh]); // 요청을 열어 확인 처리됐으면 알림함 숫자 갱신
+  const openNotice = (rid) => {
+    if (!rowMap.has(rid)) { toast('알림의 요청을 찾을 수 없어요. 삭제됐을 수 있어요.'); api('/api/notices/read', { method: 'POST', body: { rid } }).then(() => refresh()).catch(() => {}); return; }
+    setPanel(null);
+    setOpenId(rid);
+  };
+  const readAllNotices = async () => {
+    await api('/api/notices/read', { method: 'POST', body: { all: true } }).catch(() => {});
+    refresh();
+  };
+
   /* ---------- 서랍 · 단축키 ---------- */
   const openDrawer = useCallback((id) => { setPanel(null); setOpenId(id); }, []);
-  const closeDrawer = useCallback(() => { setOpenId(null); setPanel((p) => (p === 'roster' ? null : p)); }, []);
+  const closeDrawer = useCallback(() => { setOpenId(null); setPanel((p) => (p === 'users' ? null : p)); }, []);
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
       if (zoom) { setZoom(null); return; }
-      if (openId || panel === 'roster') closeDrawer();
+      if (openId || panel === 'users') { closeDrawer(); return; }
+      if (compose && !editing) setCompose(null);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [zoom, openId, panel, closeDrawer]);
+  }, [zoom, openId, panel, closeDrawer, compose, editing]);
   useEffect(() => { if (openId && data.loaded && !rowMap.has(openId)) setOpenId(null); }, [openId, rowMap, data.loaded]);
+
+  /* 알림·주소로 온 요청 열기 (데이터가 들어온 뒤) */
+  useEffect(() => {
+    const id = pendingOpen.current;
+    if (!id || auth !== 'ok' || !data.loaded) return;
+    pendingOpen.current = '';
+    if (location.search) history.replaceState(null, '', location.pathname + location.hash);
+    if (rowMap.has(id)) openDrawer(id);
+    else toast('알림의 요청을 찾을 수 없어요. 삭제됐을 수 있어요.');
+  }, [auth, data.loaded, rowMap, openDrawer, toast]);
 
   /* ---------- 수정 ---------- */
   const startEdit = (id) => {
@@ -113,18 +260,19 @@ export default function DeskApp() {
     if (!x) return;
     setOpenId(null);
     setEditing({ id, orig: x.r });
-    go('new');
+    setCompose({ mode: x.r.kind === 'quick' ? 'quick' : 'project', n: Date.now() });
   };
   const cancelEdit = () => {
     const id = editing?.id;
     setEditing(null);
-    if (id) { go('list'); setOpenId(id); }
+    setCompose(null);
+    if (id) setOpenId(id);
   };
-  const editSaved = async (id) => {
+  /* 수정 저장 → '저장 완료' 안내 뒤 팝업을 닫고 보던 화면으로 (12-02 사용자: "수정 저장 누르면 저장 완료하고 팝업 닫히게") */
+  const editSaved = async () => {
     setEditing(null);
+    setCompose(null);
     await refresh(true);
-    go('list');
-    setOpenId(id);
   };
 
   /* ---------- 엑셀 · 워드 ---------- */
@@ -148,11 +296,15 @@ export default function DeskApp() {
     }
   }
 
-  async function logout() {
-    await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    setOpenId(null);
-    await refresh(true);
-    toast('디자인팀 로그아웃했어요.');
+  /* ---------- 로그인 전 ---------- */
+  if (auth === 'loading') return <div className="lg-page"><div className="hint">불러오는 중…</div></div>;
+  if (auth === 'login' || auth === 'change') {
+    return (
+      <>
+        <LoginScreen mode={auth} me={me} onLoggedIn={loggedIn} onChanged={async () => { toast('새 비밀번호로 바꿨어요.'); await loggedIn(); }} onLogout={logout} />
+        <Toast msg={toastMsg} />
+      </>
+    );
   }
 
   const openRow = openId ? rowMap.get(openId) : null;
@@ -172,60 +324,105 @@ export default function DeskApp() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="logo" src="/yogibo-logo.png" alt="Yogibo" width={361} height={144} />
             <span className="brand-div" aria-hidden="true" />
-            <h1>디자인 요청 데스크</h1>
+            <span className="brand-sub">본사 협업</span>
           </a>
-          <div className="role">
-            <span>접속 권한</span>
-            <b>{me.isAdmin ? '디자인팀 (편집자)' : '요청자'}</b>
-            {me.isAdmin ? (
-              <>
-                <button type="button" className="btn ghost role-btn" onClick={() => { setOpenId(null); setPanel('roster'); }}>요청자 명단</button>
-                <button type="button" className="btn ghost role-btn" onClick={logout}>로그아웃</button>
-              </>
-            ) : (
-              me.teamLogin && <button type="button" className="btn ghost role-btn" onClick={() => setPanel('login')}>디자인팀 로그인</button>
-            )}
+          {/* 확인할 일 — 내 요청 중 결과가 왔는데 [확인 완료] 안 한 것 (접속할 때마다 펼침) */}
+          <ConfirmTodo rows={rows} loaded={data.loaded} hold={!!openId || !!compose || !!panel} onOpen={openDrawer} toast={toast} onChanged={() => refresh(true)} />
+          {me.report && (
+            <a className="rp-btn" href="#report" aria-current={view === 'report' ? 'page' : undefined} title="리포트 — 요청 · 작업 · 수정 요청 · 확인 날짜">
+              <Icon name="chart" size={18} /><span>리포트</span>
+            </a>
+          )}
+          <NoticeBell notices={data.notices} onOpen={openNotice} onReadAll={readAllNotices} />
+          <AccountMenu
+            me={me}
+            push={push}
+            onPush={togglePush}
+            install={install}
+            onInstall={doInstall}
+            onPassword={() => setPanel('password')}
+            onUsers={() => { setOpenId(null); setPanel('users'); }}
+            onLogout={logout}
+          />
+          {/* Flow 프로젝트 머리: 아이콘 · 이름 · 설명 + 탭 */}
+          <div className="proj">
+            <span className="proj-ic"><Icon name="clipboard" size={26} /></span>
+            <div>
+              <h1>디자인 요청 데스크</h1>
+              <p>본사 디자인 · VMD · 개발 요청 — 요청부터 완성본까지 한곳에서</p>
+            </div>
           </div>
           <nav className="tabs" aria-label="화면 전환">
-            {tab('new', 'clipboard', '요청서 작성')}
-            {tab('list', 'inbox', '요청 현황', <span className="n mono">{nOpen}</span>)}
-            {tab('schedule', 'calendar', '디자인 일정표')}
+            {tab('feed', 'inbox', '피드')}
+            {tab('mine', 'user', '내 업무', <span className="n mono">{rows.filter((x) => isOpenStatus(x.s) && (me.isAdmin ? toMe(x, me) : x.r.mine)).length}</span>)}
+            {tab('list', 'layers', '요청 목록', <span className="n mono">{nOpen}</span>)}
+            {tab('schedule', 'calendar', '디자인팀 일정표')}
             {me.isAdmin && tab('archive', 'folder', '문서 보관')}
           </nav>
         </div>
       </header>
 
       <div className="wrap">
+        {askPush && (
+          <div className="ask-push">
+            <Icon name="bell" size={20} />
+            <div>
+              <b>알림을 켜 두세요</b>
+              <span>{me.isAdmin ? '새 요청 · 요청 수정 · 수정 요청이 오면 바로 알려 드려요.' : '내 요청의 상태가 바뀌거나 완성본이 올라오면 바로 알려 드려요.'} 창을 닫아 둬도 윈도우 알림으로 와요.</span>
+            </div>
+            <button type="button" className="btn primary sm" onClick={() => togglePush(true)}>알림 켜기</button>
+            <button type="button" className="btn ghost sm" onClick={() => { setAskPush(false); store.set(ASK_KEY, me.uid); }}>나중에</button>
+          </div>
+        )}
         <div className="banner" hidden={!banner}>{banner}</div>
         <main>
-          <RequestForm
-            active={view === 'new'}
-            roster={data.roster}
-            editing={editing}
-            onCancelEdit={cancelEdit}
-            onEditSaved={editSaved}
-            onSubmitted={() => refresh(true)}
-            toast={toast}
-            setBanner={setBanner}
-            onZoom={setZoom}
-            go={go}
-            home={home}
-          />
+          {view === 'feed' && <FeedView key={'f' + home} rows={rows} roster={data.roster} me={me} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} onZoom={setZoom} toast={toast} onChanged={() => refresh(true)} />}
+          {view === 'mine' && <MyWorkView key={'m' + home} rows={rows} me={me} loaded={data.loaded} onOpen={openDrawer} go={go} />}
           {view === 'list' && <ListView key={'l' + home} rows={rows} loaded={data.loaded} pipeFilter={pipeFilter} setPipeFilter={setPipeFilter} onOpen={openDrawer} go={go} />}
           {view === 'schedule' && <ScheduleView key={'s' + home} rows={rows} onOpen={openDrawer} />}
           {view === 'archive' && me.isAdmin && <ArchiveView key={'a' + home} rows={rows} onOpen={openDrawer} onExport={onExport} />}
+          {view === 'report' && me.report && <ReportView key={'r' + home} onOpen={openDrawer} />}
         </main>
       </div>
 
-      {(openRow || panel === 'roster') && (
+      {/* 요청서 작성 팝업 — 닫아도 내용이 남게 늘 그려 두고 숨김 */}
+      <div className="overlay" hidden={!compose} onClick={(e) => { if (e.target === e.currentTarget) closeCompose(); }}>
+        <div className="drawer form-pop" role="dialog" aria-modal="true" aria-label={editing ? '요청 수정' : '새 요청'}>
+          <div className="dh-bar">
+            <b>{editing ? '요청 수정' : '새 요청'}</b>
+            <button type="button" className="btn ghost icon-btn" aria-label="닫기" onClick={closeCompose}><Icon name="close" size={18} /></button>
+          </div>
+          <div className="form-pop-body">
+            <RequestForm
+              active={!!compose}
+              forceMode={compose}
+              me={me}
+              roster={data.roster}
+              editing={editing}
+              onCancelEdit={cancelEdit}
+              onEditSaved={editSaved}
+              onSubmitted={() => refresh(true)}
+              toast={toast}
+              setBanner={setBanner}
+              onZoom={setZoom}
+              go={goFromForm}
+              home={home}
+            />
+          </div>
+        </div>
+      </div>
+
+      {(openRow || panel === 'users') && (
         <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget) closeDrawer(); }}>
-          {panel === 'roster' ? (
-            <RosterEditor roster={data.roster} onClose={closeDrawer} onSaved={() => refresh(true)} toast={toast} />
+          {panel === 'users' ? (
+            <UsersEditor roster={data.roster} me={me} onClose={closeDrawer} onSaved={() => refresh(true)} toast={toast} />
           ) : (
             <Drawer
               key={openRow.r.id}
               row={openRow}
               me={me}
+              roster={data.roster}
+              onRead={onNoticeRead}
               onClose={closeDrawer}
               onEdit={startEdit}
               onAlert={(title, msg) => setAlert({ title, msg })}
@@ -237,7 +434,15 @@ export default function DeskApp() {
           )}
         </div>
       )}
-      {panel === 'login' && <TeamLogin onClose={() => setPanel(null)} onDone={async () => { setPanel(null); await refresh(true); toast('디자인팀으로 로그인했어요.'); }} />}
+      {panel === 'password' && (
+        <div className="modal-bg" role="dialog" aria-modal="true" aria-label="비밀번호 바꾸기" onClick={(e) => { if (e.target === e.currentTarget) setPanel(null); }}>
+          <div className="modal pw-box">
+            <b>비밀번호 바꾸기</b>
+            <p>바꾸면 다른 기기에서는 다시 로그인해야 해요.</p>
+            <PasswordFields needCurrent submitLabel="바꾸기" onCancel={() => setPanel(null)} onDone={() => { setPanel(null); toast('비밀번호를 바꿨어요.'); }} />
+          </div>
+        </div>
+      )}
       {alert && <AlertBox title={alert.title} msg={alert.msg} onClose={() => setAlert(null)} />}
       <Lightbox src={zoom} onClose={() => setZoom(null)} toast={toast} />
       <Toast msg={toastMsg} />

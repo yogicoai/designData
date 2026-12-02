@@ -15,7 +15,7 @@ export const POST = handle(async (req) => {
   const b = await req.json().catch(() => ({}));
   if (!IMG_TYPES.includes(b.type)) return fail('bad_type', 'PNG, JPG, GIF, WEBP 이미지만 올릴 수 있어요.');
   if (!(b.size > 0) || b.size > MAX_IMG_BYTES) return fail('too_large', '20MB 이하 이미지만 올릴 수 있어요.');
-  const role = b.role === 'plan' ? 'plan' : 'ref';
+  const role = ['plan', 'fb'].includes(b.role) ? b.role : 'ref'; // fb = 수정 요청 캡처
   const db = await getDb();
   const st = store();
   const id = crypto.randomBytes(12).toString('hex');

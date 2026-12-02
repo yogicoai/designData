@@ -3,7 +3,10 @@ import './desk.css';
 
 export const metadata = {
   title: '디자인 요청 데스크',
-  description: '요기보 부서별 디자인 요청서 접수 · 현황 · 일정 · 보관',
+  description: '요기보 본사 디자인 · VMD · 개발 요청 — 요청부터 완성본까지 한곳에서',
+  applicationName: '디자인 요청 데스크',
+  appleWebApp: { title: '요청 데스크', capable: true },
+  icons: { apple: '/icons/apple-touch-icon.png' },
 };
 
 export const viewport = {

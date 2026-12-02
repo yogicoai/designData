@@ -21,6 +21,8 @@ export default function ListView({ rows, loaded, pipeFilter, setPipeFilter, onOp
   const [q, setQ] = useState('');
   const [dept, setDept] = useState('');
   const [sort, setSort] = useState('live');
+  const [whose, setWhose] = useState(''); // '' 전체 · 'mine' 내 요청
+  const nMine = rows.filter((x) => x.r.mine).length;
 
   const counts = {};
   for (const x of rows) counts[x.s] = (counts[x.s] || 0) + 1;
@@ -31,7 +33,8 @@ export default function ListView({ rows, loaded, pipeFilter, setPipeFilter, onOp
     const r = x.r;
     if (pipeFilter ? x.s !== pipeFilter : isDropped(x.s)) return false;
     if (dept && r.dept !== dept) return false;
-    if (ql && ![r.title, r.name, r.no, r.dept, r.type, r.team, x.who].join(' ').toLowerCase().includes(ql)) return false;
+    if (whose === 'mine' && !r.mine) return false;
+    if (ql && ![r.title, r.name, r.no, r.dept, r.type, (x.teams || [r.team]).join(' '), x.who].join(' ').toLowerCase().includes(ql)) return false;
     return true;
   });
   const doneLast = (a, b) => (a.s === 'done') - (b.s === 'done');
@@ -47,6 +50,10 @@ export default function ListView({ rows, loaded, pipeFilter, setPipeFilter, onOp
         <select id="l-status" aria-label="상태 필터" value={pipeFilter} onChange={(e) => setPipeFilter(e.target.value)}>
           <option value="">{`상태 전체 (취소·철회 제외) · ${nLive}`}</option>
           {STATUS_FILTER.map((s) => <option key={s.k} value={s.k}>{`${s.label} · ${counts[s.k] || 0}`}</option>)}
+        </select>
+        <select aria-label="내 요청만" value={whose} onChange={(e) => setWhose(e.target.value)}>
+          <option value="">모든 요청</option>
+          <option value="mine">{`내 요청 · ${nMine}`}</option>
         </select>
         <select aria-label="부서 필터" value={dept} onChange={(e) => setDept(e.target.value)}>
           <option value="">전체 부서</option>
@@ -90,11 +97,14 @@ export default function ListView({ rows, loaded, pipeFilter, setPipeFilter, onOp
                       {tight && <span className="flag">촉박</span>}
                       {needMeet && <span className="flag m">미팅 희망</span>}
                       {r.editedAt && <span className="flag e">수정됨</span>}
+                      {r.fb?.count > 0 && <span className="flag m">{`수정·보완 ${r.fb.count}`}</span>}
+                      {r.proxy && <span className="flag e">대신 등록</span>}
+                      {r.kind === 'quick' && <span className="flag q">간단</span>}
                       {r.results?.round > 0 && <span className="flag ok">{r.results.round}차 완성본</span>}
                     </div>
                     <div className="sub">{[r.type, r.items?.length ? `산출물 ${r.items.length}종` : null].filter(Boolean).join(' · ')}</div>
                   </span>
-                  <span className="dept"><div className="dn">{r.dept}</div><div className="sub">{r.name}</div></span>
+                  <span className="dept"><div className="dn">{r.dept}</div><div className="sub">{r.name}{r.mine ? ' · 나' : ''}</div></span>
                   <span className="d d1">{fmt(draft)}<small>시안</small></span>
                   <span className={'d d2' + (late ? ' late' : '')}>
                     {fmt(live)}
@@ -104,7 +114,7 @@ export default function ListView({ rows, loaded, pipeFilter, setPipeFilter, onOp
                     </small>
                   </span>
                   <span className="chipcell"><Chip s={s} /></span>
-                  <span className={'who' + (who ? '' : ' none')}>{who || '미배정'}<small className="mcap">담당</small>{team && <small className="tm" style={{ '--tc': teamColor(team) }}>{team}</small>}</span>
+                  <span className={'who' + (who ? '' : ' none')}>{who || '미배정'}<small className="mcap">담당</small>{(x.teams?.length ? x.teams : team ? [team] : []).map((t) => <small key={t} className="tm" style={{ '--tc': teamColor(t) }}>{t}</small>)}</span>
                 </button>
               );
             })}

@@ -2,29 +2,30 @@
 /* 요청서 작성 · 수정 — STEP 0(팀) + STEP 1~5. 항목은 팀별 양식(lib/shared/forms.js)을 따른다 */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import RichEditor from './RichEditor';
+import QuickForm from './QuickForm';
 import { Icon, RefImg, copyText } from './ui';
 import { api, uploadImage, deleteFile } from '@/lib/client/api';
-import { store, ME_KEY, DRAFT_KEY } from '@/lib/client/store';
-import { TEAMS, DEPTS, LEAD, MAX_IMG, IMG_TYPES, MAX_IMG_BYTES, fileIdsIn } from '@/lib/shared/constants';
+import { store, DRAFT_KEY } from '@/lib/client/store';
+import { DEPTS, LEAD, MAX_IMG, IMG_TYPES, MAX_IMG_BYTES, fileIdsIn, teamsOf } from '@/lib/shared/constants';
+import TeamPicker from './TeamPicker';
+import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
 import { formOf } from '@/lib/shared/forms';
 import { josa } from '@/lib/shared/josa';
 import { bizDays, todayStr, pad } from '@/lib/shared/dates';
-import { shareText } from '@/lib/shared/model';
+import { shareText, requestUrl } from '@/lib/shared/model';
 
-const EMPTY = { team: '', place: '', dept: '', name: '', etc: false, title: '', type: '', channels: [], channelEtc: '', goal: '', target: '', copy: '', draft: '', live: '', urgent: '', meet: false, files: '', ref: '' };
+const EMPTY = { team: '', teams: [], place: '', dept: '', name: '', etc: false, title: '', type: '', channels: [], channelEtc: '', goal: '', target: '', copy: '', draft: '', live: '', urgent: '', meet: false, files: '', ref: '' };
 const TEXT_KEYS = ['place', 'title', 'channelEtc', 'goal', 'target', 'copy', 'draft', 'live', 'urgent', 'files', 'ref'];
 const ERR_ORDER = ['f-team', 'f-dept', 'f-name', 'f-title', 'f-type', 'f-place', 'f-channel-etc', 'f-goal', 'f-plan', 'items', 'f-draft', 'f-live', 'f-urgent'];
 const personLabel = (p) => `${p.name} ${p.title}`;
 let keySeq = 0;
 const nextKey = () => 'k' + ++keySeq;
 
-/* 마지막으로 제출한 이름·부서로 요청자 칸 채우기 */
-function withMe(f) {
-  if (f.name) return f;
-  const me = store.get(ME_KEY);
-  if (!me?.name || !DEPTS.includes(me.dept)) return f;
-  if (f.dept && f.dept !== me.dept) return f;
-  return { ...f, dept: me.dept, name: me.name, etc: false };
+/* 요청자 칸 = 로그인한 본인 (2026-12-01). 담당 팀은 다른 사람으로 바꿔 '대신 등록'할 수 있어서, 이미 고른 사람이 있으면 그대로 둠 */
+function withMe(f, me) {
+  if (!me?.label || !DEPTS.includes(me.dept)) return f;
+  if (me.isAdmin && f.name) return f;
+  return { ...f, dept: me.dept, name: me.label, etc: false };
 }
 
 function fromData(d) {
@@ -32,7 +33,8 @@ function fromData(d) {
   if (DEPTS.includes(d.dept)) f.dept = d.dept;
   f.name = d.name || '';
   for (const k of TEXT_KEYS) if (d[k] != null) f[k] = String(d[k]);
-  f.team = TEAMS.some((t) => t.k === d.team) ? d.team : '';
+  f.teams = teamsOf(d); // 두 팀까지 — 먼저 고른 팀(주 팀)의 양식
+  f.team = f.teams[0] || '';
   const cfg = formOf(f.team);
   f.type = cfg.types.includes(d.type) ? d.type : '';
   f.channels = cfg.chips ? (d.channels || []).filter((c) => cfg.chips.options.includes(c)) : [];
@@ -40,7 +42,10 @@ function fromData(d) {
   return f;
 }
 
-export default function RequestForm({ active, roster, editing, onCancelEdit, onEditSaved, onSubmitted, toast, setBanner, onZoom, go, home }) {
+const MODE_KEY = 'drq-mode'; // 간단 요청 / 프로젝트 요청 — 마지막에 쓴 쪽으로 열림
+
+export default function RequestForm({ active, forceMode, me, roster, editing, onCancelEdit, onEditSaved, onSubmitted, toast, setBanner, onZoom, go, home }) {
+  const [mode, setMode] = useState(() => store.get(MODE_KEY) || 'quick');
   const [f, setF] = useState(EMPTY);
   const [items, setItems] = useState([]);
   const [refImgs, setRefImgs] = useState([]);
@@ -55,8 +60,12 @@ export default function RequestForm({ active, roster, editing, onCancelEdit, onE
   const formRef = useRef(null);
   const fileRef = useRef(null);
   const [over, setOver] = useState(false);
+  const [marks, setMarks] = useState([]); // 첨부 이미지 위 '이 부분' 표시 (12-02)
+  const [marking, setMarking] = useState(null);
 
   const cfg = formOf(f.team);
+  // 고른 팀 목록 — 예전 임시저장·화면 상태엔 teams 가 없을 수 있어 team 으로 채움 (12-02: 고치는 중 열려 있던 화면이 멈춘 적 있음)
+  const fTeams = teamsOf(f);
   const deptList = roster.filter((p) => p.team === f.dept);
   const inList = deptList.some((p) => personLabel(p) === f.name);
   const showEtc = !!f.dept && (f.etc || (!!f.name && !inList));
@@ -66,14 +75,15 @@ export default function RequestForm({ active, roster, editing, onCancelEdit, onE
   const readForm = useCallback(() => {
     const ed = edRef.current;
     return {
-      team: f.team, place: cfg.place ? f.place.trim() : '', dept: f.dept, name: f.name.trim(), title: f.title.trim(), type: f.type,
+      team: f.team, teams: fTeams, place: cfg.place ? f.place.trim() : '', dept: f.dept, name: f.name.trim(), title: f.title.trim(), type: f.type,
       channels: cfg.chips ? f.channels : [], channelEtc: cfg.chips ? f.channelEtc.trim() : '',
       goal: f.goal.trim(), target: f.target.trim(), plan: ed ? ed.getText() : '', planHtml: ed ? ed.getHtml() : '', copy: cfg.copy ? f.copy.trim() : '',
       items: cfg.step3 ? items.map((x) => ({ kind: x.kind, size: (x.size || '').trim(), qty: Number(x.qty) || 1, note: (x.note || '').trim() })) : [],
       refImages: refImgs.filter((x) => x.id).map((x) => x.id),
+      marks: marks.filter((m) => refImgs.some((x) => x.id && '/api/files/' + x.id === m.src)),
       draft: f.draft, live: f.live, urgent: f.urgent.trim(), meet: f.meet, files: f.files.trim(), ref: f.ref.trim(),
     };
-  }, [f, items, refImgs, cfg]);
+  }, [f, items, refImgs, marks, cfg]);
 
   const saveDraft = useCallback(() => {
     if (!ready.current || formFor.current !== null) return;
@@ -86,13 +96,14 @@ export default function RequestForm({ active, roster, editing, onCancelEdit, onE
     setF(fromData(d));
     setItems((d.items || []).map((x) => ({ ...x, _k: nextKey() })));
     setRefImgs((d.refImages || []).map((id) => ({ key: id, id })));
+    setMarks(Array.isArray(d.marks) ? d.marks.map((m) => ({ ...m })) : []);
     const ed = edRef.current;
     if (d.planHtml) ed.setHtml(d.planHtml);
     else if (d.plan) ed.setPlain(d.plan);
     else ed.clear();
   }
   function clearAll() {
-    setF(EMPTY); setItems([]); setRefImgs([]); setErrs({});
+    setF(EMPTY); setItems([]); setRefImgs([]); setMarks([]); setErrs({});
     edRef.current?.clear();
   }
 
@@ -108,7 +119,7 @@ export default function RequestForm({ active, roster, editing, onCancelEdit, onE
     } else {
       clearAll();
       const s = store.get(DRAFT_KEY);
-      if (s) { fill(s); setF(withMe(fromData(s))); } else setF(withMe(EMPTY));
+      if (s) { fill(s); setF(withMe(fromData(s), me)); } else setF(withMe(EMPTY, me));
       formFor.current = null;
     }
     const t = setTimeout(() => { ready.current = true; }, 0);
@@ -116,16 +127,32 @@ export default function RequestForm({ active, roster, editing, onCancelEdit, onE
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing?.id]);
 
+  /* 피드 작성 칸의 [간단 요청] [프로젝트 요청] 으로 열면 그 쪽으로 */
+  useEffect(() => { if (forceMode?.mode && !editing) { setMode(forceMode.mode); store.set(MODE_KEY, forceMode.mode); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [forceMode?.n]);
+  /* 고치는 요청이 간단 요청이면 간단 요청 화면으로 */
+  useEffect(() => { if (editing) setMode(editing.orig.kind === 'quick' ? 'quick' : 'project'); }, [editing]);
+  const pickMode = (m) => { setMode(m); store.set(MODE_KEY, m); setBanner(''); };
+  /* 간단 요청에서 'AI: 프로젝트 요청이 더 맞아요' → 프로젝트 요청서로 옮겨 쓰기 */
+  function toProject({ teams, title, text }) {
+    pickMode('project');
+    if (teams?.length) changeTeams(teams);
+    if (title) setF((cur) => ({ ...cur, title: cur.title || title }));
+    const ed = edRef.current;
+    if (text && ed && !ed.getText().trim()) ed.setPlain(text);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   /* 로고(첫 화면) — 접수 완료 화면에 있었으면 빈 작성 화면으로 (쓰던 임시저장은 그대로) */
   useEffect(() => { if (home) setDone(null); }, [home]);
 
   const set = (k, v) => { setF((cur) => ({ ...cur, [k]: v })); if (Object.keys(errs).length) setErrs({}); };
 
-  /* 팀을 바꾸면 그 팀 양식으로 — 새 팀에 없는 유형·채널은 비우고, 산출물은 종류만 다시 고르게 */
-  function changeTeam(team) {
+  /* 팀을 바꾸면(주 팀 = 먼저 고른 팀) 그 팀 양식으로 — 새 팀에 없는 유형·채널은 비우고, 산출물은 종류만 다시 고르게 */
+  function changeTeams(teams) {
+    const team = teams[0] || '';
     const next = formOf(team);
     setF((cur) => ({
-      ...cur, team,
+      ...cur, team, teams,
       type: next.types.includes(cur.type) ? cur.type : '',
       channels: next.chips ? cur.channels.filter((x) => next.chips.options.includes(x)) : [],
     }));
@@ -169,12 +196,13 @@ export default function RequestForm({ active, roster, editing, onCancelEdit, onE
   }
   function removeImg(x) {
     setRefImgs((cur) => cur.filter((y) => y.key !== x.key));
+    if (x.id) setMarks((cur) => cur.filter((m) => m.src !== '/api/files/' + x.id));
     if (!editing && x.id) deleteFile(x.id);
   }
 
   /* 화면 캡처 붙여 넣기 (편집기 밖) */
   useEffect(() => {
-    if (!active || done) return;
+    if (!active || done || mode === 'quick') return;
     const onPaste = (e) => {
       if (e.defaultPrevented) return;
       const imgs = [...(e.clipboardData?.files || [])].filter((x) => x.type.startsWith('image/'));
@@ -233,15 +261,14 @@ export default function RequestForm({ active, roster, editing, onCancelEdit, onE
     try {
       if (editing) {
         await api(`/api/requests/${editing.id}`, { method: 'PATCH', body: { action: 'edit', data: d } });
-        toast('수정 내용을 저장했어요.');
+        toast('저장 완료 — 바뀐 항목은 진행 기록에 남았어요.');
         onEditSaved(editing.id);
       } else {
         const { request } = await api('/api/requests', { method: 'POST', body: d });
-        store.set(ME_KEY, { name: d.name, dept: d.dept });
         store.del(DRAFT_KEY);
         ready.current = false;
         clearAll();
-        setF(withMe(EMPTY));
+        setF(withMe(EMPTY, me));
         setTimeout(() => { ready.current = true; }, 0);
         setDone({ no: request.no, request });
         onSubmitted(request);
@@ -261,20 +288,35 @@ export default function RequestForm({ active, roster, editing, onCancelEdit, onE
     [...refImgs.map((x) => x.id), ...fileIdsIn(edRef.current?.getHtml())].forEach((id) => id && deleteFile(id));
     store.del(DRAFT_KEY);
     clearAll();
-    setF(withMe(EMPTY));
+    setF(withMe(EMPTY, me));
   }
 
   const F = ({ id, cls = '', children }) => <div className={'f' + (cls ? ' ' + cls : '') + (errs[id] ? ' invalid' : '')}>{children}{errs[id] && <span className="err">{errs[id]}</span>}</div>;
 
   return (
     <section id="view-new" hidden={!active}>
+      {!editing && (
+        <div className="mode" role="tablist" aria-label="요청 방식">
+          <button type="button" role="tab" aria-selected={mode === 'quick'} onClick={() => pickMode('quick')}>
+            <b>간단 요청</b><small>문구 수정 · 배너 교체 · 오류 수정처럼 작은 일 — 한두 줄이면 돼요</small>
+          </button>
+          <button type="button" role="tab" aria-selected={mode === 'project'} onClick={() => pickMode('project')}>
+            <b>프로젝트 요청</b><small>기획전 · 상세페이지 · 신규 개발처럼 기획이 필요한 일</small>
+          </button>
+        </div>
+      )}
+      {mode === 'quick' && (
+        <QuickForm key={editing?.id || 'new'} active={active} me={me} roster={roster} editing={editing} onCancelEdit={onCancelEdit} onEditSaved={onEditSaved}
+          onSubmitted={onSubmitted} onToProject={toProject} toast={toast} setBanner={setBanner} onZoom={onZoom} go={go} />
+      )}
+      <div hidden={mode === 'quick'}>
       <div className="intro">
-        <h2>{`${f.team || '디자인'} 요청서${editing ? ' 수정' : ''}`}</h2>
+        <h2>{`${fTeams.length > 1 ? fTeams.join(' + ') + ' 협업' : f.team || '디자인'} 요청서${editing ? ' 수정' : ''}`}</h2>
         <p>{cfg.intro.split('\n').map((l, i) => <span key={i}>{l}<br /></span>)}요청별 상태는 ‘요청 현황’에서 볼 수 있어요.</p>
       </div>
       {editing && (
         <div className="editbar">
-          <span><b>{editing.orig.no}</b> 요청서를 수정하고 있어요. 저장하면 디자인팀 화면에 ‘수정됨’ 표시가 붙습니다.</span>
+          <span><b>{editing.orig.no}</b> 요청서를 수정하고 있어요. 저장하면 ‘수정됨’ 표시가 붙고, 바뀐 항목은 진행 이력에 남아요.</span>
           <button type="button" className="btn" onClick={onCancelEdit}>수정 취소</button>
         </div>
       )}
@@ -282,18 +324,15 @@ export default function RequestForm({ active, roster, editing, onCancelEdit, onE
         <div className="ticket-head"><span>요청번호 · 제출 시 발급</span><span>요청일 {todayStr()}</span></div>
 
         <fieldset>
-          <legend><div className="sec-title"><span className="step">0</span>요청할 팀<small>디자인 · VMD · 개발 중 어디에 맡길지</small></div></legend>
+          <legend><div className="sec-title"><span className="step">0</span>요청할 팀<small>디자인 · VMD · 개발 중 어디에 맡길지 (협업이면 두 팀까지)</small></div></legend>
           <div className="fields">
-            {F({ id: 'f-team', children: (<>
-              <label htmlFor="f-team">어느 팀에 요청하나요?<span className="req">*</span></label>
-              <select id="f-team" value={f.team} onChange={(e) => changeTeam(e.target.value)}>
-                <option value="">선택</option>
-                {TEAMS.map((t) => {
-                  const p = roster.find((x) => x.name === t.person);
-                  return <option key={t.k} value={t.k}>{`${t.k} — ${t.person}${p ? ' ' + p.title : ''}`}</option>;
-                })}
-              </select>
-              <span className="hint">고른 팀 담당자에게 일정이 잡히고, 아래 항목도 그 팀에 맞게 바뀌어요</span>
+            {F({ id: 'f-team', cls: 'full', children: (<>
+              <span className="lbl">어느 팀에 요청하나요?<span className="req">*</span></span>
+              {/* 이름 버튼 (사용자 12-01: 드롭다운 대신 간단 요청처럼 '디자인 박민정 · VMD 김성경 · 개발 이승환') */}
+              <TeamPicker id="f-team" value={fTeams} onChange={changeTeams} roster={roster} toast={toast} />
+              <span className="hint">{fTeams.length > 1
+                ? `${fTeams[0]}팀이 주 담당이고 ${fTeams[1]}팀이 함께해요. 두 팀 모두에게 알림이 가고, 아래 항목은 ${fTeams[0]} 요청서 양식이에요.`
+                : '고른 팀 담당자에게 일정이 잡히고, 아래 항목도 그 팀에 맞게 바뀌어요 (개발을 고르면 개발 요청서 양식). 두 팀이 같이 해야 하면 하나 더 고르세요.'}</span>
             </>) })}
           </div>
         </fieldset>
@@ -301,6 +340,12 @@ export default function RequestForm({ active, roster, editing, onCancelEdit, onE
         <fieldset>
           <legend><div className="sec-title"><span className="step">1</span>요청 기본 정보<small>누가, 어떤 작업을 요청하는지</small></div></legend>
           <div className="fields">
+            {!me.isAdmin ? (
+              <div className="f full">
+                <span className="lbl">요청자</span>
+                <div className="who-fixed"><b>{editing ? editing.orig.name : me.label}</b><span>{editing ? editing.orig.dept : me.dept}</span><small>로그인한 계정으로 접수돼요</small></div>
+              </div>
+            ) : (<>
             {F({ id: 'f-dept', children: (<>
               <label htmlFor="f-dept">요청 부서<span className="req">*</span></label>
               <select id="f-dept" value={f.dept} onChange={(e) => {
@@ -330,6 +375,10 @@ export default function RequestForm({ active, roster, editing, onCancelEdit, onE
               </select>
               <input type="text" id="f-name-etc" placeholder="이름 직급 (예: 홍길동 대리)" hidden={!showEtc} value={showEtc ? f.name : ''} onChange={(e) => setF((cur) => ({ ...cur, etc: true, name: e.target.value }))} />
             </>) })}
+            {!editing && f.name && f.name !== me.label && (
+              <p className="proxy-note">{`${f.name}의 요청을 대신 등록해요. 접수 기록에 ‘${me.label} 대신 등록’으로 표시되고, 상태·완성본 알림은 요청자에게 가요.`}</p>
+            )}
+            </>)}
             {F({ id: 'f-title', cls: 'full', children: (<>
               <label htmlFor="f-title">프로젝트명<span className="req">*</span></label>
               <input type="text" id="f-title" placeholder={cfg.titlePh} value={f.title} onChange={(e) => set('title', e.target.value)} />
@@ -482,13 +531,22 @@ export default function RequestForm({ active, roster, editing, onCancelEdit, onE
               </div>
               <input type="file" ref={fileRef} accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden onChange={(e) => { addFiles([...e.target.files]); e.target.value = ''; }} />
               <div className="thumbs">
-                {refImgs.map((x) => (
-                  <div className="thumb" key={x.key}>
-                    <RefImg src={x.local || '/api/files/' + x.id} onZoom={onZoom} />
-                    {x.busy ? <span className="busy">올리는 중…</span> : <button type="button" className="x" aria-label="이미지 빼기" onClick={() => removeImg(x)}>✕</button>}
-                  </div>
-                ))}
-              </div></div>
+                {refImgs.map((x) => {
+                  const src = '/api/files/' + x.id;
+                  const n = x.id ? marks.filter((m) => m.src === src).length : 0;
+                  return (
+                    <div className="thumb" key={x.key}>
+                      <RefImg src={x.local || src} onZoom={onZoom} />
+                      {x.busy ? <span className="busy">올리는 중…</span> : <button type="button" className="x" aria-label="이미지 빼기" onClick={() => removeImg(x)}>✕</button>}
+                      {x.id && <button type="button" className="mark-btn" onClick={() => setMarking({ src, name: cfg.refs.short || '첨부 이미지' })}>{n ? `${n}곳 표시함` : '위치 표시'}</button>}
+                    </div>
+                  );
+                })}
+              </div>
+              {marks.length > 0 && <MarksBlock marks={marks} onZoom={onZoom} />}
+              {marking && <MarkEditor src={marking.src} name={marking.name} marks={marks.filter((m) => m.src === marking.src)} start={startOf(marks, marking.src)} onClose={() => setMarking(null)} onDone={(list) => { setMarks((cur) => replaceMarks(cur, marking.src, list)); setMarking(null); }} />}
+              {refImgs.some((x) => x.id) && !marks.length && <span className="hint">이미지의 ‘위치 표시’를 누르면 고칠 곳 · 참고할 곳에 번호 · 네모 · 화살표를 그릴 수 있어요.</span>}
+              </div>
             <div className="f full"><label htmlFor="f-ref">{cfg.refs.desc}</label>
               <textarea id="f-ref" style={{ minHeight: 64 }} placeholder={cfg.refPh} value={f.ref} onChange={(e) => set('ref', e.target.value)} /></div>
           </div>
@@ -511,12 +569,13 @@ export default function RequestForm({ active, roster, editing, onCancelEdit, onE
           <div className="no">{done.no}</div>
           <p style={{ margin: 0, color: 'var(--muted)', maxWidth: '46ch' }}>담당자가 확인 후 일정을 정하면 ‘요청 현황’에 표시됩니다. Flow에도 공유하려면 아래 버튼으로 요약을 복사해 붙여 주세요.</p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-            <button type="button" className="btn" onClick={() => copyText(shareText(done.request, {}), toast)}>Flow 공유용 요약 복사</button>
+            <button type="button" className="btn" onClick={() => copyText(shareText(done.request, {}, requestUrl(done.request.id, me.site || location.origin)), toast, 'Flow 공유용 요약을 복사했어요. 요청 링크도 들어 있어요.')}>Flow 공유용 요약 복사</button>
             <button type="button" className="btn" onClick={() => { setDone(null); go('list'); }}>요청 현황 보기</button>
             <button type="button" className="btn primary" onClick={() => setDone(null)}>새 요청서 작성</button>
           </div>
         </div>
       )}
+      </div>
     </section>
   );
 }

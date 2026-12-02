@@ -1,23 +1,43 @@
 import { after } from 'next/server';
 import { getDb, nowIso } from '@/lib/server/db';
 import { getSession, json, fail, handle } from '@/lib/server/auth';
-import { cleanRequest, isInvalid, newIds, attachFiles, publicRequest, writeRequestDoc } from '@/lib/server/requests';
+import { cleanRequest, cleanQuick, isInvalid, newIds, attachFiles, publicRequest, writeRequestDoc } from '@/lib/server/requests';
 import { pickFolder, ensureRequestFolders } from '@/lib/server/storage';
+import { findPerson } from '@/lib/server/users';
+import { logEvent } from '@/lib/server/events';
+import { notifyTeam } from '@/lib/server/push';
+import { bizDays } from '@/lib/shared/dates';
 
-/* 요청서 제출 → 드롭박스에 <월>/<요청일>_<부서>_<프로젝트명>/요청사항 · 결과물/1차완성본 생성 */
+/* 요청서 제출 → 드롭박스에 <월>/<요청일>_<부서>_<프로젝트명>/요청사항 · 결과물/1차완성본 생성.
+   요청자 = 로그인한 본인. 담당 팀 계정은 다른 사람 이름으로 '대신 등록'할 수 있음(말로 받은 요청을 데스크에 올릴 때) — 이력에 대신 등록으로 남음 */
 export const POST = handle(async (req) => {
   const session = await getSession();
-  const body = await req.json().catch(() => null);
+  const body = (await req.json().catch(() => null)) || {};
+  if (!session.isAdmin) { body.dept = session.user.dept; body.name = session.label; }
   let d;
-  try { d = cleanRequest(body); } catch (e) { if (isInvalid(e)) return fail('invalid', e.message); throw e; }
+  try { d = body.kind === 'quick' ? cleanQuick(body) : cleanRequest(body); } catch (e) { if (isInvalid(e)) return fail('invalid', e.message); throw e; }
   const db = await getDb();
+  const self = d.dept === session.user.dept && d.name === session.label;
+  const owner = self ? session.user : await findPerson(db, d.dept, d.name);
+  const proxy = self ? null : { name: session.label, staff: session.staff };
   const { id, no, requestDate } = newIds();
   const now = nowIso();
-  const doc = { _id: id, ...d, no, by: session.uid, createdAt: now, requestDate, updatedAt: now };
+  const doc = {
+    _id: id, ...d, no,
+    ...(owner ? { ownerId: owner._id } : {}),
+    by: session.uid,
+    ...(proxy ? { proxy } : {}),
+    results: { round: 0, count: 0, at: now }, // 완성본이 올라오면 늘어남 → 이력·알림
+    createdAt: now, requestDate, updatedAt: now,
+  };
   doc.folder = await pickFolder(db, doc);
   await db.collection('requests').insertOne(doc);
   await ensureRequestFolders(doc.folder);
   await attachFiles(db, doc, session);
+  // 접수 기록 — lead = 접수 시점에 라이브(오픈)까지 남은 영업일 = 작업 기간
+  const ev = await logEvent(db, id, 'create', session, { team: d.team, ...(d.teams.length > 1 ? { teams: d.teams } : {}), live: d.live, draft: d.draft, lead: bizDays(d.live), ...(proxy ? { proxy: true, for: `${d.dept} ${d.name}` } : {}) });
+  const send = await notifyTeam(db, doc, 'new', session.uid, { eventId: String(ev._id) });
+  if (send) after(send);
   after(() => writeRequestDoc(db, id));
   return json(session, { request: publicRequest(doc, session.uid) });
 });

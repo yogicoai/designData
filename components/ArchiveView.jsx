@@ -28,7 +28,7 @@ export default function ArchiveView({ rows, onOpen, onExport }) {
 
   return (
     <section id="view-archive">
-      <div className="arch-intro"><h2>문서 보관</h2><p>디자인팀만 보이는 화면이에요. 달마다 요청서를 엑셀(목록)이나 워드(요청서 전체 내용)로 받아 보관하세요. 줄마다 개별로도 받을 수 있어요.</p></div>
+      <div className="arch-intro"><h2>문서 보관</h2><p>담당 팀(디자인 · VMD · 개발)만 보이는 화면이에요. 달마다 요청서를 엑셀(목록)이나 워드(요청서 전체 내용)로 받아 보관하세요. 줄마다 개별로도 받을 수 있어요.</p></div>
       <div className="arch-head">
         <div className="month-nav">
           <button type="button" className="btn" aria-label="이전 달" onClick={() => moveMonth(-1)}>‹</button>

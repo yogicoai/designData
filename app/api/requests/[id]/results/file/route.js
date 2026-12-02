@@ -25,6 +25,7 @@ async function target(req, params) {
 
 /* 결과물 파일 보기·받기 (?dl=1 이면 내려받기) */
 export const GET = handle(async (req, { params }) => {
+  await getSession(); // 로그인한 사람만
   const { p, rel } = await target(req, params);
   if (!p) return fail('not_found', '파일을 찾을 수 없어요.', 404);
   const st = store();
