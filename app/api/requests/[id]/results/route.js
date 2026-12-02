@@ -5,8 +5,6 @@ import { listResults, saveResultSummary } from '@/lib/server/requests';
 import { notifyOwner } from '@/lib/server/push';
 import { store, join, OUT_DIR, roundName, uploadName, folderLinks, ensureRequestFolders } from '@/lib/server/storage';
 
-const LOCAL_MAX = 2 * 1024 * 1024 * 1024;
-
 /* 결과물 목록 — 드롭박스 '결과물' 폴더를 그대로 읽음 (직접 넣은 파일도 보임) */
 export const GET = handle(async (req, { params }) => {
   const { id } = await params;
@@ -27,18 +25,17 @@ export const GET = handle(async (req, { params }) => {
   const pend = latest
     ? await db.collection('posts').countDocuments({ rid: id, depth: 0, rev: true, deleted: { $ne: true }, rs: { $in: ['open', 'seen', 'doing', null] }, round: { $gte: latest } })
     : 0;
-  const st = store();
   return json(session, {
     ...res,
     latest,
     target: pend ? latest + 1 : latest || 1,
     pendingRevs: pend,
-    uploadMax: st.kind === 'dropbox' ? st.DIRECT_MAX : LOCAL_MAX,
     ...(session.isAdmin && r.folder ? { folder: r.folder, ...folderLinks(r.folder) } : {}),
   });
 });
 
-/* 결과물 올리기 1단계 (디자인팀) — { round?: 숫자, name, size } → 업로드 주소 */
+/* 결과물 올리기 1단계 (디자인팀) — { round?: 숫자, name, size } → 업로드 주소.
+   큰 파일은 { big: true } → 화면이 /api/files 로 조각내 올린 뒤(role 'res') /confirm { fileId, round } 로 차수 폴더에 옮김 (용량 제한 없음, 12-02) */
 export const POST = handle(async (req, { params }) => {
   const { id } = await params;
   const session = await getSession();
@@ -49,9 +46,7 @@ export const POST = handle(async (req, { params }) => {
   if (!r?.folder) return fail('not_found', '요청 폴더를 찾을 수 없어요.', 404);
   const n = Math.max(1, Math.min(999, parseInt(b.round) || 1));
   const st = store();
-  const size = Number(b.size) || 0;
-  const max = st.kind === 'dropbox' ? st.DIRECT_MAX : LOCAL_MAX;
-  if (size > max) return fail('too_large', `${Math.round(max / 1024 / 1024)}MB 가 넘는 파일은 드롭박스 폴더에 직접 넣어 주세요. 넣으면 여기에도 보여요.`, 413);
+  if ((Number(b.size) || 0) > st.WHOLE_MAX) return json(session, { big: true });
   await ensureRequestFolders(r.folder);
   const out = join(r.folder, OUT_DIR);
   await st.mkdir(join(out, roundName(n)));
@@ -64,5 +59,5 @@ export const POST = handle(async (req, { params }) => {
     } catch (e) { console.error('[results] 업로드 주소 실패', e?.message); }
   }
   const rel = p.slice(out.length + 1);
-  return json(session, { rel, upload: upload.direct ? upload : { direct: false, url: `/api/requests/${id}/results/content?p=${encodeURIComponent(rel)}` } });
+  return json(session, { rel, upload: { ...(upload.direct ? upload : { direct: false, url: `/api/requests/${id}/results/content?p=${encodeURIComponent(rel)}` }), ...(st.kind === 'dropbox' ? { part: st.PART } : {}) } });
 });

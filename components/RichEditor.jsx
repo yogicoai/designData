@@ -3,7 +3,7 @@
    (글자 크기 5단계 · 굵게/기울임/밑줄/취소선 · 형광펜 · 목록 · 인용 · 구분선 · 표(열 너비 끌기) · 링크 · 이미지) */
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { sanitizeHtml } from '@/lib/client/sanitize';
-import { uploadImage } from '@/lib/client/api';
+import { uploadFile } from '@/lib/client/api';
 import { PLAN_TPL } from '@/lib/shared/constants';
 
 const FS = [['1', '매우 작게'], ['2', '작게'], ['3', '보통'], ['4', '크게'], ['5', '매우 크게']];
@@ -105,11 +105,10 @@ export default function RichEditor({ ref, onChange, toast, onZoom, placeholder }
 
   async function insertImages(files) {
     for (const f of files.filter((f) => /^image\/(png|jpeg|gif|webp)$/.test(f.type))) {
-      if (f.size > 20 * 1024 * 1024) { toast('20MB 이하 이미지만 넣을 수 있어요.'); continue; }
       busy.current++;
       toast('이미지 올리는 중…');
       try {
-        const id = await uploadImage(f, 'plan');
+        const id = await uploadFile(f, 'plan');
         restoreSel();
         exec('insertHTML', `<img src="/api/files/${id}" alt="기획안 이미지"><p><br></p>`);
         saveSel();

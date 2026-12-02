@@ -18,7 +18,7 @@
 - 담당자 표시 = `assigneeOf(r, rv)` = 디자인팀이 처리에서 고른 사람(`rv.designer`) > 요청 때 고른 팀의 담당자(`r.assignee`). 처리 화면 담당자 목록 = `ASSIGNEES` (박민정·김성경·이승환·박선화).
 - 요청 부서 'MD·상품기획' → **'온라인고객지원팀'** (명단 김바르미·최동욱도 옮김). 11-18 **'CS' 부서 없앰**(사용자: "온라인고객지원팀이랑 붙어서 가면 돼서") — CS 에 있던 이현주 대리는 온라인고객지원팀으로(중복 줄 뺌). 부서 = 마케팅디자인 · 온라인고객지원팀 · 영업 · 경영지원 · 임원.
 - 요청 삭제는 **디자인팀만**(상세 맨 아래 '요청 삭제', 두 번 눌러 확정) — 사용자 11-18 "지금 이 상태가 맞아". 요청자는 검토중·보류일 때 '철회'만.
-- 레퍼런스 이미지 **최대 20장** (장당 20MB).
+- 첨부: 이미지 **20장** · 그 밖의 파일 **20개**, **용량 제한 없음 · 어떤 확장자든** (12-02 밤 — 예전 '장당 20MB, PNG·JPG·GIF·WEBP 만' 은 없앰. 아래 '첨부').
 - 상태(11-18): 담당 팀이 고르는 `STATUS` = 검토중 · 진행중 · 완료 · 보류 · **취소**(새로 넣음, 진행 중에라도 접은 요청 — **사유 메모 필수**, 요청자 수정·철회 막힘, 처리 화면은 남아 되돌릴 수 있음). 요청자가 검토중·보류일 때 직접 거둔 건 따로 '철회'(withdrawn). 취소·철회 = `isDropped()` → 목록 기본 보기·일정표에서 빠짐.
 - 요청 현황 목록: 상태 버튼 줄(.pipe, 건수 0이면 숨김)을 없애고 **'상태' select**(`#l-status`, 7개 늘 보임 + 건수)로 바꿈 — 사용자 11-18 "진행중·취소·요청 같은 것도 select 로".
 - 로고(`a.brand`, 11-18 사용자 요청) = 첫 화면: 주소의 #을 지우고 역할별 기본 화면(요청자 = 요청서 작성, 디자인팀 = 요청 현황). 서랍·창·상태 필터를 닫고, 목록·일정표·보관 화면은 `key` 를 바꿔 처음 상태로, 접수 완료 화면이면 빈 작성 화면으로(임시저장은 유지). 수정 중이면 한 번 물어봄. 뒤로 가기로 이전 화면 복귀.
@@ -45,9 +45,9 @@
 - `reviews` (_id = 요청 id; status review/progress/done/hold, designer(=담당자), start, draft, live, meeting 'YYYY-MM-DDTHH:MM', note)
 - `users` (12-01, 예전 `roster` 대신 — 계정 겸 요청자 명단): _id 'p'+16hex, name, title, dept, email(로그인 아이디, 소문자, 없으면 로그인 불가), staff('' | 디자인 | VMD | 개발 | **전체**=마스터), pwHash(scrypt), tmp(임시 비밀번호 상태), pwAt, lastLoginAt. 실제 DB 에 12-01 `from-roster` 로 16명(이메일 없음) + 마스터 `admin` 만듦. `roster` 컬렉션은 이제 읽지 않음.
 - `events` 진행 이력 {rid, type(create·edit·withdraw·review·results·post·comment·post_edit·delete), at, by, byName, staff, data} — 화면에서 고치는 길 없음, 요청 삭제해도 남김(+delete 한 줄). create.data.lead = 접수 때 라이브까지 영업일(작업 기간), edit/review 의 live 변경엔 left(바꾼 때 남은 영업일).
-- `posts` 전달 사항 {rid, root, parent, depth 0/1/2, cat(항목 key), rev(수정·보완), n, text, images, tags, by, byName, staff, at, left(올린 때 라이브까지 영업일), round, editedAt, edits[{at,text,cat}], eventId}. 항목 = `lib/shared/posts.js` (key 는 집계용이라 바꾸지 말 것).
+- `posts` 전달 사항 {rid, root, parent, depth 0/1/2, cat(항목 key), rev(수정·보완), n, text, images, files([{id,name,size}], 이미지가 아닌 첨부), tags, by, byName, staff, at, left(올린 때 라이브까지 영업일), round, editedAt, edits[{at,text,cat}], eventId}. 항목 = `lib/shared/posts.js` (key 는 집계용이라 바꾸지 말 것).
 - `notices` 알림함 {uid, rid, eventId, kind, title, body, at, readAt} — 받는 사람마다 한 줄, 그 요청을 열면 readAt(확인 시각). `push_subs` 알림 받을 기기 {uid, endpoint, keys}. `push_log` = PUSH_DRYRUN 시험 기록.
-- `files` (요청서·전달 사항 이미지, path = 드롭박스 전체 경로, role ref/plan/fb → 요청사항/레퍼런스_·기획안_·전달사항_NN) · `login_fails` {ip, email, at} (1시간 뒤 자동 삭제)
+- `files` (요청서·전달 사항 이미지와 파일, path = 드롭박스 전체 경로, role ref/plan/fb/att → 요청사항/레퍼런스_·기획안_·전달사항_·첨부_NN, `res` = 큰 완성본을 잠깐 둔 것 · parts/partSession = 조각 올리는 중에만) · `login_fails` {ip, email, at} (1시간 뒤 자동 삭제)
 - 결과물(완성본)은 DB 에 안 넣음 — 드롭박스 `결과물/` 폴더를 그대로 읽음(디자이너가 직접 넣은 것도 보이게).
 - 화면은 `/api/state` 하나를 15초마다 폴링(rev 같으면 unchanged — rev 에 내 알림함(안 읽은 수·마지막 시각) 포함). 작성자 id·폴더 경로는 내려보내지 않음(ownerRef 만 — 전달 사항 태그 기본값용). 상세의 전달 사항·이력은 `/api/requests/[id]/activity` 를 열어 둔 동안 20초마다.
 - 날짜 문자열은 모두 KST `YYYY-MM-DD` (`kstToday()`).
@@ -64,8 +64,8 @@
 - 워드·엑셀 내보내기가 4MB 를 넘고 드롭박스 방식이면 `stashForDownload()` 가 `<루트>/_내보내기/<날짜>/<시각_무작위>/<파일 이름>` 에 올리고 임시 링크 JSON 을 줌 → 화면은 그 주소로 이동해 받음(Vercel 응답 4.5MB 제한 회피, 11-18). 이틀 지난 날짜 폴더는 그때 지움. 드롭박스 임시 링크는 `Content-Disposition: attachment` + 한글 파일 이름 + CORS `*` (11-18 확인) → `<img>` 로는 그냥 보이고, 이동하면 원본 이름으로 받아짐.
 - 이미지 크게 보기(Lightbox)에 **다운로드(원본, `?dl=1`) · 드롭박스 링크 복사 · 닫기** (사용자 11-18). 결과물 문서 파일 줄엔 '링크 복사'. 링크 = `sharing/create_shared_link_with_settings`(있으면 `list_shared_links`), 공개 범위는 회사 드롭박스 기본값 → API `/api/files/[id]/link` · `/api/requests/[id]/results/link`(lib/server/share.js). **앱 권한 `sharing.read`·`sharing.write` 필요** — 없으면 503 '공유 링크 권한이 아직 없어요'. 11-18 오후 권한 추가·재허용 완료(이 PC `.env.local` 토큰 교체). Vercel `DROPBOX_REFRESH_TOKEN` 도 새 값으로 바꿈(11-18 Redeploy 후 확인: 없는 파일 링크 요청 → 404 not_found = 권한 있음, 503 no_scope 면 예전 토큰). 실제 파일에 링크를 만들지 않고 권한만 볼 땐 이 방법. 회사 드롭박스 기본 공개 범위 = **public**(링크 있으면 누구나) — 회사 계정만 열리게 하려면 `create_shared_link_with_settings` 에 `settings.audience`/`requested_visibility: team_only`. API 방식 시험 33개 통과(링크·다운로드·큰 워드 7.9MB 링크로 받기).
 - **11-17 실제 드롭박스 연결됨**: `.env.local` 의 `DROPBOX_LOCAL_DIR=C:/Users/Yogibo Design/Yogicorporation Dropbox` (imgCreate 와 같은 방식). [테스트] 요청 폴더 들어가 있음. 이 방식은 이 PC 에서 서버가 돌 때만 — **Vercel 배포(사용자: 11-18 예정)는 드롭박스 API 키 필요**.
-- 업로드: POST /api/files → (드롭박스 API 면 임시 업로드 주소로 브라우저 직접, 아니면 /content) → /commit. 제출·수정 때 `_임시업로드/` → `요청사항/` 로 옮김. 요청서 워드는 제출·수정·철회·처리 저장 때 `after()` 로 다시 씀.
-- 결과물 API: /results(목록·올리기), /round(다음 차수, 현재 차수 비면 막음), /content(서버 경유), /file(보기·받기·삭제, `safeRel` 검사). 화면은 마지막 요청 응답만 반영(겹친 응답이 최신을 덮던 문제 11-17 수정).
+- 업로드: POST /api/files → (드롭박스 API 면 임시 업로드 주소로 브라우저 직접, 아니면 /content, **큰 파일은 /part 조각** — 아래 '첨부') → /commit. 제출·수정 때 `_임시업로드/` → `요청사항/` 로 옮김. 요청서 워드는 제출·수정·철회·처리 저장 때 `after()` 로 다시 씀.
+- 결과물 API: /results(목록·올리기, 큰 파일이면 `{big:true}`), /confirm({rel} 또는 {fileId, round} 큰 파일 옮기기), /content(서버 경유), /file(보기·받기·삭제, `safeRel` 검사). 화면은 마지막 요청 응답만 반영(겹친 응답이 최신을 덮던 문제 11-17 수정).
 - 요청 삭제: 이미지·요청서 지우고, 결과물 파일이 있으면 폴더 남김. 폴더 이름 고를 때 DB + 실제 폴더 존재 둘 다 봄.
 
 ## 권한 (12-01 개인 계정 로그인으로 바꿈 — PIN·`drq_team`·`drq_uid`·`ADMIN_PASSWORD` 안 씀)
@@ -155,12 +155,26 @@
 ## 사용 방법 안내 · 버튼 · 일정표 정리 (12-02 오후)
 - 피드 맨 위 상단고정 = **'사용 방법 · 따라 해 보기'**(`components/GuideCard.jsx`, 사용자: "사용 방법도 간단하게 체크해서 — Edge 로 실제 진행 상황별 캡처를 올려 주면 더 쉽게 이해"). [요청하는 분 6단계 | 담당 팀 7단계](처음엔 계정 역할대로) · 왼쪽 단계 목록(번호 동그라미 = '해 봤어요' 체크) · 오른쪽 그 단계 실제 화면(빨간 네모 = 누를 곳, 누르면 크게) · [이전][해 봤어요][다음] · '예시로 해 보기'(제목이 `[예시]` 로 시작하는 요청 바로가기 + 상태별 할 일 — 예시를 지우면 저절로 사라짐) · 예전 안내 글은 '요청 규칙 자세히'. 체크 · 펼침 · 역할은 localStorage `drq-guide-v1:<uid>`(서버엔 안 남김), 처음 들어오면 펼쳐 둠.
 - 그림 = `assets/guide/*.jpg` 13장(1.2MB · req-1~6 · staff-1~7) → **`/api/guide/[name]` 로그인한 사람만**(담당자 이름이 보여서 public/ 에 안 둠, 이름 `^[a-z0-9-]+\.jpg$`, private 하루 캐시). Vercel 용 `next.config.mjs` `outputFileTracingIncludes: {'/api/guide/*': ['./assets/guide/*.jpg']}` — 빌드 뒤 `.next/server/app/api/guide/[name]/route.js.nft.json` 에 13장 들어간 것 확인.
-- 다시 찍기 = scratchpad `pw/guide-shots.cjs <BASE> <출력> <아이디> <비번> req|staff '<예시 id JSON>'` — GET · 로그인 말고 /api 요청은 브라우저에서 막아서 읽기 전용(7200 에 써도 됨), '알림을 켜 두세요' 띠는 그 브라우저 localStorage 로 닫고 찍음. 요청자 화면은 예시 요청자를 `examples2-real.mjs … unlock` 으로 잠깐 열고 찍은 뒤 바로 `lock`. 그림을 바꾸면 `GUIDE_V`(GuideCard) 올리기. 확인 = `pw/peek-guide.cjs <BASE> <출력> <아이디> <비번> [너비]`.
+- 다시 찍기 = scratchpad `pw/guide-shots.cjs <BASE> <출력> <아이디> <비번> req|staff '<예시 id JSON>'` — GET · 로그인 말고 /api 요청은 브라우저에서 막아서 읽기 전용(7200 에 써도 됨), '알림을 켜 두세요' 띠는 그 브라우저 localStorage 로 닫고 찍음. 요청자 화면은 예시 요청자를 `examples2-real.mjs … unlock` 으로 잠깐 열고 찍은 뒤 바로 `lock`. 그림을 바꾸면 `GUIDE_V`(GuideCard, 지금 `1202b`) 올리기. 첨부 칸이 바뀐 두 장(req-1 · staff-5)만 다시 찍은 것 = `pw/guide-two.cjs <출력> req|staff <아이디> <비번> [예시 id]`(req = 7201 시험 계정 · staff = 7200 관리자, 읽기 전용). 확인 = `pw/peek-guide.cjs <BASE> <출력> <아이디> <비번> [너비]`.
 - [업무 요청하기] 버튼(사용자 "너무 큰 듯 — 30% 정도로 왼쪽"): 폭 30%(최소 220px) · 높이 52 · 왼쪽, 안내 한 줄은 오른쪽, 640px 아래는 꽉 차게.
 - **일정표 "안 이쁘다"(사용자 캡처)**: 검토중 막대 클래스 ` rv` 가 수정 요청 단계 상자 `.rv`(왼쪽 50px · 위 8px · 세로 grid)와 이름이 겹쳐 **검토중 막대만 밀리고 서로 겹치고 담당자 이름이 막대 아래로 떨어짐**(타임라인도) → 검토중 클래스를 뺌(11-18 에 검토중 모양 구분은 없앴음). 함께하는 팀 빨간 점 → '+개발' 글자 칩(`.co-tag`, 알림 점처럼 보여서), 시안 ◆ = 달력은 막대 윗선 위 · 타임라인은 막대 위 그 날짜 칸 가운데(● 라이브도 — 막대 안에선 제목 글자를 가렸음), 오늘 칸 연한 파랑, 막대 줄 사이 5px. 확인(읽기 전용, 막대 겹침도 셈) = `pw/peek-sched.cjs <BASE> <출력> <아이디> <비번> [너비] [1=타임라인도]`.
 - **일정표 막대 = 팀 색으로 꽉 채움(12-02 저녁, 사용자 Flow 달력 캡처 + "투명보단 색깔 있게 · 차라리 가자 색깔 있으니")**: 검토중 · 진행중 = 팀 색 면 + 흰 글자(모서리 5 · 테두리 없음 · 마우스 올리면 조금 진하게), 담당자 = 반투명 흰 알약, '+개발' = 흰 알약에 팀 색 글자, **보류 = 흰 바탕 + 팀 색 점선**, **완료 = 연회색 #E5E8EB + 진회색 글자 ✓**. **라이브 = 그 주(타임라인은 그 달)에 끝나는 막대의 끝 안쪽 흰 점**(`.cbar-end`, 완료는 회색 점 · 보류는 팀 색 점) — 막대 윗선 위 빨간 점은 바로 위 막대에 붙은 것처럼 보여서 안 씀, 타임라인 막대 위 빨간 점(`.lv`)도 뺌. ◆ 시안은 그대로 막대 윗선. 범례 = 팀 3색 · 보류(점선) · 완료(연회색) · ◆ 시안 · 라이브(작은 막대 + 흰 점). 주말 칸 옅게(#F8FAFC), 다른 달 날짜는 숫자만 흐리게. 타임라인 막대 글자는 `…` 로 줄임. 범례만 찍기 = `pw/peek-legend.cjs <BASE> <출력.png> <아이디> <비번>`.
 - **피드의 완료 카드 = 연초록**(12-02 저녁, 사용자: "완료 처리되면 색상 덮어쓰게 — 완료했구나 알 수 있게, 피드 쪽에선"): `s === 'done'` 이면 카드에 `fc-fin` — 연초록 면(#F0F9F5) · 왼쪽 초록 띠 · '✓ 완료' 진한 초록 칩 · 날짜 배지와 단계 막대도 초록 · '작업 기간 N일' 주황은 회색으로. **피드에서만**(상세 팝업 · 목록 · 일정표는 그대로 — 일정표 완료는 연회색). 색은 `.fc-fin` 규칙 한곳, 단계 막대는 `.fc-fin .pg` 에서 `--brand` 를 초록으로 덮어씀('남기기' 버튼은 파랑 그대로). 확인(읽기 전용) = `pw/peek-feed.cjs <BASE> <출력> <아이디> <비번> [open|mine|done|all] [너비]` · 완료 카드와 옆 카드만 = `pw/peek-fin.cjs`.
 - 직원 시험 접속: 이 PC 의 7200 을 사무실 망에서 `http://10.31.50.28:7200`(이 PC 켜 둠 · node 방화벽 허용 있음). **12-02 저녁까지는 이 주소로 열면 로그인 화면도 안 떴음** — Next 16 dev 가 localhost 말고 다른 주소의 dev 요청(`/_next/webpack-hmr` 등)을 기본으로 막음 → `next.config.mjs` `allowedDevOrigins: ['10.31.50.28']` 넣고 이 PC 에서 그 주소로 로그인 · 피드 · 일정표까지 확인(`pw/peek-acct.cjs <BASE> <출력.png> <아이디> <비번>`, 읽기 전용). **이 PC IP 가 바뀌면 그 값도 바꿀 것.** 다른 PC 에서 직접 열어 본 확인은 아직. http 라 웹 푸시 · 앱 설치는 안 됨(알림함은 됨) → Vercel 배포 뒤. 계정 메뉴 '알림'은 http 주소면 'http 주소라 윈도우 알림은 못 켜요 — 알림은 화면 위 종(알림함)에 모두 쌓여요'(`pushStatus` → `insecure`, 스위치 잠김 · 켜기 안내 띠 없음 — 예전엔 크롬인데도 '이 브라우저는 지원하지 않아요'로 나왔음). ⚠ 7200 은 dev 라 내가 코드를 고치면 직원 화면도 바로 바뀌고(Fast Refresh) 설정 파일을 바꾸면 서버가 다시 켜짐 — 직원 시험 중엔 큰 수정은 피하거나 미리 알림.
+
+## 첨부 — 용량 제한 없음 · 어떤 확장자든 (12-02 밤)
+- 사용자: 개발 요청서에서 'modju3.jpg: 20MB를 넘어서 올릴 수 없어요' 를 보고 "용량 제한 안 주면 안 되니 · 용량이 큰 것도 있고 확장자도 다양할 수 있어서 · 드롭박스에 올린 뒤 삭제하는 거 아니니". → 파일은 앱에 남지 않고 드롭박스로 바로: `_임시업로드` → 보내면 요청 폴더 `요청사항`, 안 보낸 건 14일 뒤 지움. 원본 그대로 원칙 유지.
+- **나누기**: 이미지(PNG·JPG·GIF·WEBP) = 썸네일 + 위치 표시(`refImages` · `posts.images`), 나머지 = 파일 줄(`refFiles` · `posts.files` = [{id,name,size}]). 요청서 이미지 20장 · 파일 20개, 글 하나 파일 10개. 막는 건 **누르면 실행되는 파일**(`BLOCKED` in `lib/shared/files.js` — exe·msi·bat·lnk·ps1·jar…, "ZIP 으로")과 빈 파일뿐. 완성본은 아무거나.
+- 공용: `lib/shared/files.js`(확장자 · 막는 목록 · 이름 다듬기 · 크기 글자 · 색 묶음) · `components/Attach.jsx`(`useAttach` 올리기 줄 세우기 · % · 취소, `FileRows` 쓰는 중, `FileList` 보기 = 받기 · 링크 복사, `droppedFiles` 폴더는 ZIP 안내). 쓰는 곳 = RequestForm · QuickForm · Activity(댓글 · 수정 요청 · 완료 보고) · Drawer '요청 내용'. 기획안 본문(RichEditor)은 이미지만. 답글에는 파일 없음.
+- **서버가 이름 · 크기를 채움**: 화면은 `refFiles: [{id}]` 만 믿게 하고 `fileInfos()` 가 DB 에서 채움(남의 파일 · 다른 요청 파일 · 없는 파일이면 400 '첨부 파일을 찾을 수 없어요: …'). 고칠 때 `refFiles` 를 안 보내면(예전 화면) 그대로 둠. 이력 diff '첨부 파일'(n = 개수), 엑셀 '첨부 파일' 칸, 워드 '첨부 파일' 표, 리포트 기획 자료(PPT·PDF… 도 셈).
+- **내려줄 때**: 이미지가 아니면 늘 받기만(`octet-stream` + attachment + 올린 이름 + nosniff + CSP sandbox) — svg·html 도 화면에서 안 열림. 20MB 넘으면 흘려서.
+- **조각 올리기**(용량 제한이 진짜 없게): 이 PC 64MB(`local.WHOLE_MAX`) · 드롭박스 API 150MB(`dropbox.WHOLE_MAX`)를 넘거나, 드롭박스 직접 올리기가 막히면 → `POST /api/files/[id]/part?at=` 로 차례대로(8MB / 4MB) → `/commit` 에서 `finishParts`. 왜: Node 가 5분 넘는 요청을 끊음(requestTimeout 300초) · Vercel 요청 4.5MB · 드롭박스 임시 주소 150MB.
+  - 이 PC: 다 모일 때까지 드롭박스 밖(`%TEMP%\drq-upload\<id>.part`) → 다 되면 rename(다른 드라이브면 복사). 같은 조각이 또 와도 같은 자리에 쓰고, 빠진 조각이 있으면 응답 `next` 로 알려 줌. 올리다 만 조각은 이틀 뒤 지움(`sweepParts`).
+  - 드롭박스 API: upload_session start → append_v2(`incorrect_offset` 이면 correct_offset 을 next 로) → finish. 12-02 실제 드롭박스로 22개 통과(4MB 한 조각 약 1.4초).
+  - 화면(`sendParts`): 네트워크가 끊기면 그 조각부터 1·2·4·8·15·30초 쉬며 6번까지 다시. 취소하면 조각도 지움. 올리는 동안 창을 닫으면 한 번 물어봄.
+  - 큰 완성본도 같은 길: `uploadFile(file,'res')` → `/results/confirm {fileId, round}` 가 차수 폴더로 옮김(같은 이름이면 ' (1)').
+- 워드에 그림 넣기: 장당 20MB · 합 80MB 까지 원본, 넘으면 워드 안에만 줄인 그림(2400px JPEG) + 안내, 300MB 넘으면 건너뜀 — 드롭박스 원본은 그대로.
+- 화면 어디든 파일을 잘못 놓아도 브라우저가 그 파일로 넘어가지 않게 DeskApp 이 window 의 dragover/drop 을 막음.
 
 ## 이력 · 전달 사항 · 알림 (12-01)
 - 목적(사용자): 온라인 MD 등이 일을 늦게 주고 디자인팀을 '병목'이라 하는 걸 기록으로 막기 — 요청이 언제 왔고(작업 기간), 무엇이 언제 바뀌었고, 자료·수정 요청이 누구에게서 언제 왔고, 언제 넘겼는지. **화면 문구는 중립적으로**(사용자: '말이 아니라 프로젝트로' 는 싸우자는 것 같음 → 첫 화면 "요청부터 완성본까지, 한곳에서". '말로 전하지 말고·고칠 수 없어요·촉박 접수·준 기간' 같은 표현 빼고 '작업 기간' 등으로).
@@ -175,6 +189,8 @@
 ## 시험 (중요)
 - 12-01 계정·이력·전달 사항·알림: scratchpad `seed-test.mjs <repo>`(시험 DB 비우고 아티팩트 요청 + from-roster + admin/admin + 시험 계정 req·other·des·dev@test.kr) → `start-7201-local.mjs <repo>`(PUSH_DRYRUN=1) → `api-accounts-7201.mjs <repo>`(82개) → `api-quick-7201.mjs <repo>`(간단 요청·AI·댓글·위치 표시·수정 단계·최종 확인·진행 상황 42개) → `api-rounds-7201.mjs <repo>`(완성본 차수 · 완료 뒤 수정 요청 → 진행중 20개) → `api-teams2-7201.mjs <repo>`(협업 요청 26개) → `pw/ui-7201.cjs <출력>`(Flow 모양·탭·진행률·댓글·위치 핀·내 업무·단계 51개, Playwright `channel: 'msedge'` — 캐시된 chromium 판이 안 맞아서) → `pw/ui-teams-7201.cjs <출력>`(협업 요청 화면 19개). 시험이 비밀번호를 바꾸므로 다시 돌릴 땐 seed 부터, 이 순서대로.
 - **12-02 저녁 전부 통과 — 한 번에 `bash run-all.sh`**(scratchpad, 7201 서버가 켜져 있어야 함 · 로그는 `log-<이름>.txt`): seed → accounts 82 → quick 45 → rounds 21 → teams2 26 → `api-del-7201.mjs`(지우기 · 위치 표시 56) → `api-report-7201.mjs`(리포트 권한 · 숫자 · 완료 보고 → 확인 완료 · 오류 신고 · 대신 확인 41) → ui 54 → ui-teams 19 → `pw/ui-report-7201.cjs <출력> <repo>`(확인할 일 팝업 · 영역/옮기기 표시 · 리포트 · 임원 33). **12-02 오후 다시 전부 통과(406개)**: report 뒤에 `api-guide-7201.mjs <repo>`(그림 경로 — 로그인 없이 401 · 13장 원본 그대로 · 이상한 이름 404, 21) 추가, ui 61(사용 방법 카드 7 더함) · ui-teams 20(일정표 '+개발' 글자 · 막대 겹침/밀림 없음). 화면 시험은 다시 돌리면 상태가 남아(예: 진행률 50% 를 또 누르면 꺼짐) 실패하니 꼭 seed 부터. 리포트 화면만 찍기(읽기 전용) = `pw/peek-report.cjs <BASE> <출력.png> <아이디> <비번> [너비]`.
+- **12-02 밤 572개 전부 통과**: `run-all.sh` 에 guide 뒤 `api-files-7201.mjs <repo>`(첨부 · 조각 · 큰 완성본 113) · uireport 뒤 `pw/ui-files-7201.cjs <출력>`(첨부 화면 — 90MB 올리다 네트워크 끊기 · 취소 · 80MB 완성본 53, 만든 큰 파일은 스스로 지움) 추가. 첨부만 볼 땐 seed → accounts → files → uifiles. 7200 첨부 칸 읽기 확인 = `pw/peek-files.cjs <BASE> <출력> <아이디> <비번>`.
+- 드롭박스 API 방식 시험(12-02 새로 만듦): `apitest-db.mjs <repo> prep` → `start-7203-api.mjs <repo>`(포트 **7203**, DB `designdesk_apitest`, 루트 `…/_API시험`) → `api-dropbox-7203.mjs <repo>`(22개) → 서버 끄고 `apitest-db.mjs <repo> drop`(DB · `_API시험` 폴더 지움).
 - 화면 확인용(읽기 전용 — 알림 읽음 처리를 막아서 7200 에도 써도 됨): `pw/peek3.cjs <BASE> <제목 일부> <출력 접두어> <아이디> <비번> "탭1,탭2"`(상세 탭마다 찍기) · `pw/close-test.cjs <BASE> <아이디> <비번> [너비] [높이] [제목]`(상세 X 닫기 확인 + 그 자리에 덮인 요소).
 - 7200 dev 서버는 **실제 DB · 실제 팀 드롭박스**에 붙어 있음 → 요청을 만들고 지우는 자동 시험을 7200 에 돌리지 말 것.
 - 시험은 빌드 후 별도 서버: `npx next build` → `MONGODB_DB=designdesk_test DROPBOX_MODE=local DROPBOX_LOCAL_DIR="<repo>/.data/dropbox" npx next start -p 7201`. 시험 DB 시드는 같은 환경변수로 `node scripts/import-artifact.mjs`. (Windows 에선 빈 값 환경변수가 사라지므로 DROPBOX_LOCAL_DIR 은 꼭 시험 폴더 경로로 채움)
@@ -184,6 +200,7 @@
 - `next start` 시험 서버는 TaskStop 해도 node 가 남아 7201 을 잡고 있음 → 포트로 PID 찾아 명령줄이 `next start -p 7201` 인지 보고 끔.
 
 ## 함정
+- 12-02 밤(첨부): ① 글 칸과 그 바깥 상자에 둘 다 onDrop 이 있으면 한 파일이 **두 번** 들어감 → 안쪽에서 `e.stopPropagation()`. ② 시험에서 413 을 받은 다음 fetch 가 ECONNRESET = 서버가 본문을 다 안 읽고 닫은 연결을 undici 가 다시 쓴 것(서버는 멀쩡) → 한 번만 다시. ③ Playwright `setInputFiles` 는 50MB 넘는 버퍼를 안 받음 → 임시 파일 경로로. ④ `.data/dropbox` 는 회사 드롭박스 안이라 큰 시험 파일은 바로 지울 것.
 - **12-02 사무실 망 주소(http://10.31.50.28:7200)로 열면 화면이 안 뜸** = Next 16 dev 의 다른 주소 dev 요청 차단 → `allowedDevOrigins`(위 '직원 시험 접속'). 로그 `.next/dev/logs/next-development.log` 에 'Blocked cross-origin request … allowedDevOrigins'. 설정을 바꾸면 dev 가 스스로 다시 켜지는데, 그때 드롭박스 동기화가 `.next/dev/server/*.json` 이름 바꾸기를 잠깐 막아(EPERM) 첫 요청이 실패할 수 있음 — 조금 뒤 다시 열면 됨.
 - **12-02 클래스 이름 겹침**: 일정표 막대에 붙인 ` rv`(검토중)가 수정 요청 단계 상자 `.rv` 스타일을 통째로 받아 막대가 밀림(스타일 파일이 하나라 전역). 짧은 클래스(`rv` · `hd` · `done` · `on` 등)를 새로 쓸 땐 `grep -n "^\.이름\b\|[ ,]\.이름\b" app/desk.css` 로 먼저 볼 것 — 일정표 막대에 붙이는 새 클래스는 `cbar-` 로 시작.
 - 12-02: grid 칸 안 이미지의 `max-height: 100%` 는 안 먹어서(부모 높이가 정해지지 않음) 그림이 틀 밖으로 넘침 → 틀 높이를 변수로 두고 `max-height: calc(var(--h) - 여백)` (`.gd-img`).

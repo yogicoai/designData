@@ -244,6 +244,16 @@ export default function DeskApp() {
   }, [zoom, openId, panel, closeDrawer, compose, editing]);
   useEffect(() => { if (openId && data.loaded && !rowMap.has(openId)) setOpenId(null); }, [openId, rowMap, data.loaded]);
 
+  /* 첨부 칸 밖에 파일을 떨어뜨려도 브라우저가 그 파일로 넘어가지 않게 (쓰던 내용이 날아감) */
+  useEffect(() => {
+    const isFile = (e) => !e.defaultPrevented && [...(e.dataTransfer?.types || [])].includes('Files');
+    const over = (e) => { if (isFile(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } };
+    const drop = (e) => { if (isFile(e)) e.preventDefault(); };
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
+  }, []);
+
   /* 알림·주소로 온 요청 열기 (데이터가 들어온 뒤) */
   useEffect(() => {
     const id = pendingOpen.current;

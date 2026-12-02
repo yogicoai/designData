@@ -16,16 +16,17 @@ export const POST = handle(async (req, { params }) => {
   if (!r?.folder) return fail('not_found', '요청 폴더를 찾을 수 없어요.', 404);
   const st = store();
   const p = join(r.folder, OUT_DIR, rel);
+  const tooBig = () => fail('too_large', '파일이 커서 한 번에 못 받았어요. 새로고침(F5)한 뒤 다시 올려 주세요.', 413); // 조각 올리기 전의 예전 화면이 열려 있던 경우
   let saved;
   try {
-    if (st.putStream) saved = await st.putStream(p, req.body, { autorename: true, maxBytes: 2 * 1024 * 1024 * 1024 });
+    if (st.putStream) saved = await st.putStream(p, req.body, { autorename: true, maxBytes: st.WHOLE_MAX });
     else {
       const buf = Buffer.from(await req.arrayBuffer());
-      if (buf.length > st.DIRECT_MAX) return fail('too_large', '파일이 너무 커요. 드롭박스 폴더에 직접 넣어 주세요.', 413);
+      if (buf.length > st.WHOLE_MAX) return tooBig();
       saved = await st.putBytes(p, buf, { autorename: true });
     }
   } catch (e) {
-    if (e?.message === 'too_large') return fail('too_large', '파일이 너무 커요. 드롭박스 폴더에 직접 넣어 주세요.', 413);
+    if (e?.message === 'too_large') return tooBig();
     throw e;
   }
   return json(session, { saved });

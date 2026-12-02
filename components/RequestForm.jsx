@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import RichEditor from './RichEditor';
 import QuickForm from './QuickForm';
 import { Icon, RefImg, copyText } from './ui';
-import { api, uploadImage, deleteFile } from '@/lib/client/api';
+import { api, deleteFile } from '@/lib/client/api';
 import { store, DRAFT_KEY } from '@/lib/client/store';
-import { DEPTS, LEAD, MAX_IMG, IMG_TYPES, MAX_IMG_BYTES, fileIdsIn, teamsOf } from '@/lib/shared/constants';
+import { DEPTS, LEAD, MAX_IMG, fileIdsIn, teamsOf } from '@/lib/shared/constants';
+import { MAX_FILES } from '@/lib/shared/files';
+import { useAttach, attachOf, droppedFiles, busyText, FileRows } from './Attach';
 import TeamPicker from './TeamPicker';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
 import { formOf } from '@/lib/shared/forms';
@@ -48,7 +50,8 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
   const [mode, setMode] = useState(() => store.get(MODE_KEY) || 'quick');
   const [f, setF] = useState(EMPTY);
   const [items, setItems] = useState([]);
-  const [refImgs, setRefImgs] = useState([]);
+  const at = useAttach({ role: 'ref', toast }); // 첨부 = 이미지(썸네일 · 위치 표시) + 그 밖의 파일(줄)
+  const refImgs = at.imgs;
   const [errs, setErrs] = useState({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null); // { no, request }
@@ -79,11 +82,12 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
       channels: cfg.chips ? f.channels : [], channelEtc: cfg.chips ? f.channelEtc.trim() : '',
       goal: f.goal.trim(), target: f.target.trim(), plan: ed ? ed.getText() : '', planHtml: ed ? ed.getHtml() : '', copy: cfg.copy ? f.copy.trim() : '',
       items: cfg.step3 ? items.map((x) => ({ kind: x.kind, size: (x.size || '').trim(), qty: Number(x.qty) || 1, note: (x.note || '').trim() })) : [],
-      refImages: refImgs.filter((x) => x.id).map((x) => x.id),
+      refImages: at.imgs.filter((x) => x.id).map((x) => x.id),
+      refFiles: at.files.filter((x) => x.id).map(({ id, name, size }) => ({ id, name, size })),
       marks: marks.filter((m) => refImgs.some((x) => x.id && '/api/files/' + x.id === m.src)),
       draft: f.draft, live: f.live, urgent: f.urgent.trim(), meet: f.meet, files: f.files.trim(), ref: f.ref.trim(),
     };
-  }, [f, items, refImgs, marks, cfg]);
+  }, [f, items, at.imgs, at.files, marks, cfg]);
 
   const saveDraft = useCallback(() => {
     if (!ready.current || formFor.current !== null) return;
@@ -95,7 +99,7 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
   function fill(d) {
     setF(fromData(d));
     setItems((d.items || []).map((x) => ({ ...x, _k: nextKey() })));
-    setRefImgs((d.refImages || []).map((id) => ({ key: id, id })));
+    at.set(attachOf(d));
     setMarks(Array.isArray(d.marks) ? d.marks.map((m) => ({ ...m })) : []);
     const ed = edRef.current;
     if (d.planHtml) ed.setHtml(d.planHtml);
@@ -103,7 +107,7 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
     else ed.clear();
   }
   function clearAll() {
-    setF(EMPTY); setItems([]); setRefImgs([]); setMarks([]); setErrs({});
+    setF(EMPTY); setItems([]); at.clear(); setMarks([]); setErrs({});
     edRef.current?.clear();
   }
 
@@ -173,31 +177,10 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
   const setItem = (key, patch) => setItems((cur) => cur.map((x) => (x._k === key ? { ...x, ...patch } : x)));
   const total = items.reduce((s, x) => s + (Number(x.qty) || 0), 0);
 
-  /* ---------- 레퍼런스 이미지 ---------- */
-  async function addFiles(files) {
-    const ok = files.filter((x) => IMG_TYPES.includes(x.type));
-    if (ok.length < files.length) toast('PNG, JPG, GIF, WEBP 이미지만 올릴 수 있어요.');
-    const room = MAX_IMG - refImgs.length;
-    if (room <= 0) { toast(`이미지는 최대 ${MAX_IMG}장까지예요.`); return; }
-    if (ok.length > room) toast(`최대 ${MAX_IMG}장이라 ${room}장만 올립니다.`);
-    for (const file of ok.slice(0, room)) {
-      if (file.size > MAX_IMG_BYTES) { toast(`${file.name}: 20MB를 넘어서 올릴 수 없어요.`); continue; }
-      const key = nextKey();
-      const local = URL.createObjectURL(file);
-      setRefImgs((cur) => [...cur, { key, id: null, local, busy: true }]);
-      try {
-        const id = await uploadImage(file, 'ref');
-        setRefImgs((cur) => cur.map((x) => (x.key === key ? { ...x, id, busy: false } : x)));
-      } catch (e) {
-        setRefImgs((cur) => cur.filter((x) => x.key !== key));
-        toast(e?.code === 'too_large' ? '파일이 너무 커요 (20MB 이하).' : e?.message && e.code !== 'server' ? e.message : '이미지를 올리지 못했어요. 다시 시도해 주세요.');
-      }
-    }
-  }
+  /* ---------- 첨부 ---------- */
   function removeImg(x) {
-    setRefImgs((cur) => cur.filter((y) => y.key !== x.key));
+    at.removeImg(x, !editing);
     if (x.id) setMarks((cur) => cur.filter((m) => m.src !== '/api/files/' + x.id));
-    if (!editing && x.id) deleteFile(x.id);
   }
 
   /* 화면 캡처 붙여 넣기 (편집기 밖) */
@@ -205,10 +188,10 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
     if (!active || done || mode === 'quick') return;
     const onPaste = (e) => {
       if (e.defaultPrevented) return;
-      const imgs = [...(e.clipboardData?.files || [])].filter((x) => x.type.startsWith('image/'));
-      if (!imgs.length) return;
+      const files = [...(e.clipboardData?.files || [])];
+      if (!files.length) return;
       e.preventDefault();
-      addFiles(imgs);
+      at.add(files);
       document.getElementById('drop')?.scrollIntoView({ block: 'center' });
     };
     document.addEventListener('paste', onPaste);
@@ -242,7 +225,7 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
     else if (d.items.some((x) => !x.kind)) bad.items = '종류를 고르지 않은 줄이 있어요.';
     if (d.channels.includes('기타') && !d.channelEtc) bad['f-channel-etc'] = `기타 ${cfg.chips?.label || ''} 이름을 적어 주세요.`;
     if (!d.channels.includes('기타')) d.channelEtc = '';
-    if (refImgs.some((x) => x.busy) || edRef.current?.busy()) { toast('이미지를 올리는 중이에요. 끝나면 다시 제출해 주세요.'); return; }
+    if (at.busy || edRef.current?.busy()) { toast('파일을 올리는 중이에요. 다 올라가면 다시 눌러 주세요.'); return; }
     d.items = d.items.filter((x) => x.kind);
     const liveChanged = !editing || d.live !== editing.orig.live;
     if (!d.live) bad['f-live'] = `${josa(cfg.live.label, '을')} 골라 주세요.`;
@@ -285,7 +268,7 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
 
   function resetForm() {
     if (editing) { onCancelEdit(); return; }
-    [...refImgs.map((x) => x.id), ...fileIdsIn(edRef.current?.getHtml())].forEach((id) => id && deleteFile(id));
+    [...at.imgs.map((x) => x.id), ...at.files.map((x) => x.id), ...fileIdsIn(edRef.current?.getHtml())].forEach((id) => id && deleteFile(id));
     store.del(DRAFT_KEY);
     clearAll();
     setF(withMe(EMPTY, me));
@@ -512,37 +495,39 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
           <div className="fields">
             <div className="f full"><label htmlFor="f-files">기획안 · 원본 자료 링크</label>
               <textarea id="f-files" style={{ minHeight: 64 }} placeholder={cfg.filesPh} value={f.files} onChange={(e) => set('files', e.target.value)} /></div>
-            <div className="f full"><span className="lbl">{cfg.refs.label}</span>
+            <div className="f full"><span className="lbl">{`${cfg.refs.label} · 파일`}</span>
               {cfg.refs.note && <p className="refs-note" id="refs-note">{cfg.refs.note}</p>}
               <div
                 className={'drop' + (over ? ' over' : '')}
                 id="drop"
                 tabIndex={0}
                 role="button"
-                aria-label={`${cfg.refs.label} 첨부`}
+                aria-label={`${cfg.refs.label} · 파일 첨부`}
                 aria-describedby={cfg.refs.note ? 'refs-note' : undefined}
                 onClick={() => fileRef.current?.click()}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}
                 onDragOver={(e) => { e.preventDefault(); setOver(true); }}
                 onDragLeave={() => setOver(false)}
-                onDrop={(e) => { e.preventDefault(); setOver(false); addFiles([...e.dataTransfer.files]); }}
+                onDrop={(e) => { e.preventDefault(); setOver(false); at.add(droppedFiles(e.dataTransfer, toast)); }}
               >
-                <b>이미지를 끌어다 놓거나 눌러서 선택</b><br />캡처한 화면은 Ctrl+V로 바로 붙여 넣을 수 있어요 · PNG, JPG, GIF, WEBP · 장당 20MB, 최대 {MAX_IMG}장
+                <b>파일을 끌어다 놓거나 눌러서 선택</b><br />이미지 · PDF · PPT · 엑셀 · PSD · AI · 영상 · ZIP 등 어떤 파일이든 돼요 · 캡처는 Ctrl+V<br />{`용량 제한 없음 · 이미지 ${MAX_IMG}장, 파일 ${MAX_FILES}개까지`}
               </div>
-              <input type="file" ref={fileRef} accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden onChange={(e) => { addFiles([...e.target.files]); e.target.value = ''; }} />
+              <input type="file" ref={fileRef} multiple hidden onChange={(e) => { at.add([...e.target.files]); e.target.value = ''; }} />
               <div className="thumbs">
                 {refImgs.map((x) => {
                   const src = '/api/files/' + x.id;
                   const n = x.id ? marks.filter((m) => m.src === src).length : 0;
                   return (
-                    <div className="thumb" key={x.key}>
+                    <div className="thumb" key={x.k}>
                       <RefImg src={x.local || src} onZoom={onZoom} />
-                      {x.busy ? <span className="busy">올리는 중…</span> : <button type="button" className="x" aria-label="이미지 빼기" onClick={() => removeImg(x)}>✕</button>}
+                      {x.busy && <span className="busy">{busyText(x)}</span>}
+                      <button type="button" className="x" aria-label={x.busy ? '올리기 취소' : '이미지 빼기'} onClick={() => removeImg(x)}>✕</button>
                       {x.id && <button type="button" className="mark-btn" onClick={() => setMarking({ src, name: cfg.refs.short || '첨부 이미지' })}>{n ? `${n}곳 표시함` : '위치 표시'}</button>}
                     </div>
                   );
                 })}
               </div>
+              <FileRows files={at.files} onRemove={(x) => at.removeFile(x, !editing)} />
               {marks.length > 0 && <MarksBlock marks={marks} onZoom={onZoom} />}
               {marking && <MarkEditor src={marking.src} name={marking.name} marks={marks.filter((m) => m.src === marking.src)} start={startOf(marks, marking.src)} onClose={() => setMarking(null)} onDone={(list) => { setMarks((cur) => replaceMarks(cur, marking.src, list)); setMarking(null); }} />}
               {refImgs.some((x) => x.id) && !marks.length && <span className="hint">이미지의 ‘위치 표시’를 누르면 고칠 곳 · 참고할 곳에 번호 · 네모 · 화살표를 그릴 수 있어요.</span>}

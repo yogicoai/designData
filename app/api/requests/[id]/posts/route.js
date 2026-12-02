@@ -1,9 +1,10 @@
 import { after } from 'next/server';
 import { getDb, nowIso } from '@/lib/server/db';
 import { getSession, json, fail, handle } from '@/lib/server/auth';
-import { attachPostFiles, writeRequestDoc } from '@/lib/server/requests';
+import { attachPostFiles, fileInfos, fileRefs, isInvalid, writeRequestDoc } from '@/lib/server/requests';
 import { newPostId, nextRevN, MAX_POST_IMG, MAX_TAGS, LIVE } from '@/lib/server/posts';
 import { cleanMarks, marksText } from '@/lib/shared/marks';
+import { MAX_POST_FILES, filesText } from '@/lib/shared/files';
 import { logEvent, clip } from '@/lib/server/events';
 import { notifyPeople } from '@/lib/server/push';
 import { staffIds } from '@/lib/server/users';
@@ -16,7 +17,7 @@ import { safeRel } from '@/lib/server/storage';
 import { recountRevs } from '@/lib/server/revs';
 
 /* 전달 사항 남기기
-   게시글 { cat(항목), text, images, tags(알림 받을 계정) } · 댓글/대댓글 { parent, text }
+   게시글 { cat(항목), text, images(이미지 id), files([{ id, name }] 그 밖의 파일), tags(알림 받을 계정) } · 댓글/대댓글 { parent, text }
    - 수정·보완 요청 항목: 요청자 본인 또는 담당 팀만 · 'N번째'로 셈 · 요청자가 남기면 담당 팀에 자동 알림
    - 그 밖의 항목·댓글: 로그인한 누구나
    - 알림: 게시글 = 태그한 사람(+수정·보완 요청이면 담당 팀) · 댓글 = 그 글을 쓴 사람과 게시글 쓴 사람
@@ -34,7 +35,10 @@ export const POST = handle(async (req, { params }) => {
   const dec = (v) => { try { return decodeURIComponent(v); } catch { return ''; } };
   const okSrc = (src) => /^\/api\/files\/[a-f0-9]{24}$/.test(src) || (src.startsWith(`/api/requests/${id}/results/file?p=`) && !!safeRel(dec(src.split('?p=')[1] || '')));
   const marks = b.parent ? [] : cleanMarks(b.marks, okSrc);
-  const text = (String(b.text ?? '').trim() || marksText(marks)).slice(0, 5000);
+  // 이미지가 아닌 첨부 파일 — 파일만 보내도 됨(글은 '파일 보냄 — 이름')
+  let files = [];
+  try { files = b.parent ? [] : await fileInfos(db, fileRefs(b.files).slice(0, MAX_POST_FILES), { uid: session.uid }); } catch (e) { if (isInvalid(e)) return fail('invalid', e.message); throw e; }
+  const text = (String(b.text ?? '').trim() || marksText(marks) || filesText(files)).slice(0, 5000);
   if (!text) return fail('invalid', marks.length || b.parent ? '남길 내용을 적어 주세요.' : '남길 내용을 적거나 이미지에 고칠 곳을 표시해 주세요.');
   const now = nowIso();
   const left = bizDays(liveOf(r, rv));
@@ -90,12 +94,14 @@ export const POST = handle(async (req, { params }) => {
   if (cat === 'done' && session.isAdmin) await db.collection('requests').updateOne({ _id: id }, { $set: { reported: { at: now, by: session.label } } });
   // 피드 카드의 '댓글 N · 마지막 댓글' 미리보기
   await db.collection('requests').updateOne({ _id: id }, { $inc: { 'chat.n': 1 }, $set: { 'chat.last': { byName: session.label, text: clip(text, 80), at: now, ...(cat !== TALK ? { cat } : {}) } } });
-  const images = await attachPostFiles(db, r, ids, session.uid);
+  const put = new Set(await attachPostFiles(db, r, [...ids, ...files.map((f) => f.id)], session.uid));
+  const images = ids.filter((x) => put.has(x));
+  files = files.filter((f) => put.has(f.id));
   const ev = await logEvent(db, id, 'post', session, {
-    cat, ...(n ? { n } : {}), round: base.round, left, text: clip(text, 120), images: images.length, ...(marks.length ? { marks: marks.length } : {}),
+    cat, ...(n ? { n } : {}), round: base.round, left, text: clip(text, 120), images: images.length, ...(files.length ? { files: files.length } : {}), ...(marks.length ? { marks: marks.length } : {}),
     ...(tagUsers.length ? { tags: tagUsers.map(userLabel) } : {}),
   });
-  const doc = { ...base, root: base._id, parent: '', depth: 0, cat, ...(rev ? { rev: true, n, rs: 'open' } : {}), ...(follows ? { follows: follows._id } : {}), images, tags, ...(marks.length ? { marks } : {}), eventId: String(ev._id) };
+  const doc = { ...base, root: base._id, parent: '', depth: 0, cat, ...(rev ? { rev: true, n, rs: 'open' } : {}), ...(follows ? { follows: follows._id } : {}), images, ...(files.length ? { files } : {}), tags, ...(marks.length ? { marks } : {}), eventId: String(ev._id) };
   await db.collection('posts').insertOne(doc);
   if (follows) {
     await db.collection('posts').updateOne({ _id: follows._id }, { $set: { rs: 'again', rsAt: now }, $push: { stateLog: { to: 'again', by: session.uid, byName: session.label, at: now, next: doc._id } } });

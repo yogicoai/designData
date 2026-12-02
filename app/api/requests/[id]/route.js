@@ -1,7 +1,7 @@
 import { after } from 'next/server';
 import { getDb, nowIso } from '@/lib/server/db';
 import { getSession, json, fail, handle } from '@/lib/server/auth';
-import { cleanRequest, cleanQuick, isInvalid, attachFiles, removeRequestFiles, publicRequest, writeRequestDoc } from '@/lib/server/requests';
+import { cleanRequest, cleanQuick, isInvalid, attachFiles, fileInfos, removeRequestFiles, publicRequest, writeRequestDoc } from '@/lib/server/requests';
 import { statusOf } from '@/lib/shared/model';
 import { pickFolder, ensureRequestFolders } from '@/lib/server/storage';
 import { findPerson } from '@/lib/server/users';
@@ -71,7 +71,10 @@ export const PATCH = handle(async (req, { params }) => {
     const input = { ...(body.data || {}) };
     if (!session.isAdmin) { input.dept = r.dept; input.name = r.name; } // 요청자 칸은 본인 그대로 (바꿀 수 있는 건 담당 팀만)
     let d;
-    try { d = r.kind === 'quick' ? cleanQuick(input, r) : cleanRequest(input, r); } catch (e) { if (isInvalid(e)) return fail('invalid', e.message); throw e; }
+    try {
+      d = r.kind === 'quick' ? cleanQuick(input, r) : cleanRequest(input, r);
+      d.refFiles = await fileInfos(db, d.refFiles, { rid: id, uid: session.uid, isAdmin: session.isAdmin });
+    } catch (e) { if (isInvalid(e)) return fail('invalid', e.message); throw e; }
     const changes = diffRequest(r, d);
     const now = nowIso();
     const set = { ...d, updatedAt: now, ...(changes.length ? { editedAt: now, editedBy: session.uid, editedByTeam: !!(session.isAdmin && !mine) } : {}) };
@@ -100,7 +103,7 @@ export const PATCH = handle(async (req, { params }) => {
   return fail('bad_action', '알 수 없는 요청이에요.');
 });
 
-/* 삭제 (담당 팀) — 첨부 이미지·요청서는 지우고, 결과물이 있으면 드롭박스 폴더는 남김.
+/* 삭제 (담당 팀) — 첨부 파일·요청서는 지우고, 결과물이 있으면 드롭박스 폴더는 남김.
    진행 이력·수정 요청 기록은 지우지 않고 '삭제' 한 줄을 더 남김 (나중에 월간 집계에서 확인할 수 있게) */
 export const DELETE = handle(async (req, { params }) => {
   const { id } = await params;

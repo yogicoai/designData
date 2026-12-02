@@ -5,13 +5,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon, RefImg, copyText } from './ui';
 import { shareText, requestUrl } from '@/lib/shared/model';
-import { api, uploadImage, deleteFile } from '@/lib/client/api';
-import { DEPTS, MAX_IMG, IMG_TYPES, MAX_IMG_BYTES, teamsOf } from '@/lib/shared/constants';
+import { api, deleteFile } from '@/lib/client/api';
+import { DEPTS, teamsOf } from '@/lib/shared/constants';
+import { useAttach, attachOf, droppedFiles, hasFiles, busyText, FileRows } from './Attach';
 import TeamPicker from './TeamPicker';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
 import { todayStr, parse, ymd, fmt } from '@/lib/shared/dates';
 
-let seq = 0;
 const plusDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
 const thisFriday = (s) => { const d = parse(s); const w = d.getDay(); d.setDate(d.getDate() + (w <= 5 ? 5 - w : 12 - w)); return ymd(d); };
 const personLabel = (p) => `${p.name} ${p.title}`;
@@ -25,7 +25,11 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
   const [title, setTitle] = useState(orig?.title || '');
   const [live, setLive] = useState(orig?.live || '');
   const [extra, setExtra] = useState({ where: orig?.where || '', now: orig?.now || '', change: orig?.change || '' });
-  const [imgs, setImgs] = useState(() => (orig?.refImages || []).map((id) => ({ k: id, id })));
+  const at = useAttach({
+    role: 'ref', toast, imgWord: '캡처', init: attachOf(orig),
+    onImage: (id, first) => { if (first) setMarking((m) => m || { src: '/api/files/' + id, name: '붙인 캡처' }); }, // 붙인 캡처는 바로 표시 화면으로
+  });
+  const imgs = at.imgs;
   const [marks, setMarks] = useState(() => (orig?.marks || []).map((m) => ({ ...m }))); // 캡처 위 '이 부분' 표시 (12-02)
   const [marking, setMarking] = useState(null); // 지금 표시하는 캡처 { src, name }
   const [ai, setAi] = useState(null); // { questions, isProject, projectReason }
@@ -42,36 +46,14 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
     if (done || !active || marking) return;
     const onPaste = (e) => {
       if (e.defaultPrevented) return;
-      const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+      const files = [...(e.clipboardData?.files || [])];
       if (!files.length) return;
       e.preventDefault();
-      addFiles(files);
+      at.add(files);
     };
     document.addEventListener('paste', onPaste);
     return () => document.removeEventListener('paste', onPaste);
   });
-
-  async function addFiles(files) {
-    const ok = files.filter((f) => IMG_TYPES.includes(f.type));
-    if (ok.length < files.length) toast('PNG, JPG, GIF, WEBP 이미지만 올릴 수 있어요.');
-    const room = MAX_IMG - imgs.length;
-    if (room <= 0) { toast(`캡처는 ${MAX_IMG}장까지예요.`); return; }
-    let first = true;
-    for (const file of ok.slice(0, room)) {
-      if (file.size > MAX_IMG_BYTES) { toast(`${file.name}: 20MB를 넘어서 올릴 수 없어요.`); continue; }
-      const k = 'q' + ++seq;
-      const local = URL.createObjectURL(file);
-      setImgs((cur) => [...cur, { k, id: null, local, busy: true }]);
-      try {
-        const id = await uploadImage(file, 'ref');
-        setImgs((cur) => cur.map((x) => (x.k === k ? { ...x, id, busy: false } : x)));
-        if (first) { first = false; setMarking((m) => m || { src: '/api/files/' + id, name: '붙인 캡처' }); }
-      } catch (e) {
-        setImgs((cur) => cur.filter((x) => x.k !== k));
-        toast(e?.message || '캡처를 올리지 못했어요.');
-      }
-    }
-  }
 
   async function runAi() {
     if (text.trim().length < 3) { setErr({ text: '무엇을 해 드릴지 먼저 적어 주세요.' }); document.getElementById('q-text')?.focus(); return; }
@@ -90,8 +72,8 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
   }
 
   function reset() {
-    imgs.forEach((x) => !editing && x.id && deleteFile(x.id));
-    setTeams([]); setText(''); setTitle(''); setLive(''); setExtra({ where: '', now: '', change: '' }); setImgs([]); setMarks([]); setAi(null); setErr({});
+    [...at.imgs, ...at.files].forEach((x) => !editing && x.id && deleteFile(x.id));
+    setTeams([]); setText(''); setTitle(''); setLive(''); setExtra({ where: '', now: '', change: '' }); at.clear(); setMarks([]); setAi(null); setErr({});
   }
 
   async function submit(e) {
@@ -102,9 +84,9 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
     if (!live) bad.live = '언제까지인지 골라 주세요.';
     else if ((!orig || live !== orig.live) && live < today) bad.live = '오늘 이후 날짜로 골라 주세요.';
     if (Object.keys(bad).length) { setErr(bad); return; }
-    if (imgs.some((x) => x.busy)) { toast('캡처를 올리는 중이에요. 끝나면 다시 눌러 주세요.'); return; }
+    if (at.busy) { toast('파일을 올리는 중이에요. 다 올라가면 다시 눌러 주세요.'); return; }
     const [dept, name] = who.split('|');
-    const body = { kind: 'quick', team, teams, dept, name, title: title.trim(), text: text.trim(), live, ...extra, refImages: imgs.map((x) => x.id).filter(Boolean) };
+    const body = { kind: 'quick', team, teams, dept, name, title: title.trim(), text: text.trim(), live, ...extra, refImages: imgs.map((x) => x.id).filter(Boolean), refFiles: at.files.filter((x) => x.id).map(({ id, name }) => ({ id, name })) };
     const live2 = new Set(body.refImages.map((id) => '/api/files/' + id));
     body.marks = marks.filter((m) => live2.has(m.src));
     setBusy(true);
@@ -117,7 +99,7 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
       } else {
         const { request } = await api('/api/requests', { method: 'POST', body });
         setDone(request);
-        setTeams([]); setText(''); setTitle(''); setLive(''); setExtra({ where: '', now: '', change: '' }); setImgs([]); setMarks([]); setAi(null);
+        setTeams([]); setText(''); setTitle(''); setLive(''); setExtra({ where: '', now: '', change: '' }); at.clear(); setMarks([]); setAi(null);
         onSubmitted(request);
         window.scrollTo(0, 0);
       }
@@ -144,7 +126,13 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
 
   const deptPeople = (d) => roster.filter((p) => p.team === d);
   return (
-    <form className="ticket qk-form" noValidate onSubmit={submit}>
+    <form
+      className="ticket qk-form"
+      noValidate
+      onSubmit={submit}
+      onDragOver={(e) => { if (hasFiles(e)) e.preventDefault(); }}
+      onDrop={(e) => { if (!hasFiles(e)) return; e.preventDefault(); at.add(droppedFiles(e.dataTransfer, toast)); }}
+    >
       {editing && (
         <div className="editbar" style={{ margin: 0, borderRadius: 0 }}>
           <span><b>{orig.no}</b> 간단 요청을 고치고 있어요. 바뀐 내용은 진행 이력에 남아요.</span>
@@ -190,14 +178,17 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
               return (
                 <div className="thumb" key={x.k}>
                   <RefImg src={x.local || src} onZoom={onZoom} />
-                  {x.busy ? <span className="busy">올리는 중…</span> : <button type="button" className="x" aria-label="캡처 빼기" onClick={() => { setImgs((cur) => cur.filter((y) => y.k !== x.k)); setMarks((cur) => cur.filter((m) => m.src !== src)); if (!editing && x.id) deleteFile(x.id); }}>✕</button>}
+                  {x.busy && <span className="busy">{busyText(x)}</span>}
+                  <button type="button" className="x" aria-label={x.busy ? '올리기 취소' : '캡처 빼기'} onClick={() => { at.removeImg(x, !editing); setMarks((cur) => cur.filter((m) => m.src !== src)); }}>✕</button>
                   {x.id && <button type="button" className="mark-btn" onClick={() => setMarking({ src, name: '캡처' })}>{n ? `${n}곳 표시함` : '위치 표시'}</button>}
                 </div>
               );
             })}
-            <button type="button" className="btn ghost sm" onClick={() => fileRef.current?.click()}><Icon name="image" size={16} />캡처 첨부</button>
-            <input type="file" ref={fileRef} accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden onChange={(e) => { addFiles([...e.target.files]); e.target.value = ''; }} />
+            <button type="button" className="btn ghost sm" onClick={() => fileRef.current?.click()}><Icon name="clip" size={16} />캡처 · 파일 첨부</button>
+            <span className="hint">어떤 파일이든 끌어다 놓아도 돼요 · 용량 제한 없음</span>
+            <input type="file" ref={fileRef} multiple hidden onChange={(e) => { at.add([...e.target.files]); e.target.value = ''; }} />
           </div>
+          <FileRows files={at.files} onRemove={(x) => at.removeFile(x, !editing)} />
         </div>
 
         {me.ai && (

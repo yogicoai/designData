@@ -406,8 +406,8 @@ export default function ReportView({ onOpen }) {
 
 function Brief({ b }) {
   if (b.grade === 'none') return <span className="rp-brief none">자료 없음</span>;
-  if (b.grade === 'text') return <span className="rp-brief text">글 · 이미지<small>{[b.plan >= 100 ? `기획 ${b.plan}자` : '', b.refs ? `이미지 ${b.refs}장` : '', ...b.kinds].filter(Boolean).join(' · ')}</small></span>;
-  return <span className="rp-brief doc">{b.kinds.filter((k) => k !== '드롭박스').join(' · ')}<small>{[b.kinds.includes('드롭박스') ? '드롭박스' : '', b.refs ? `이미지 ${b.refs}장` : ''].filter(Boolean).join(' · ') || '문서 · 링크'}</small></span>;
+  if (b.grade === 'text') return <span className="rp-brief text">글 · 이미지<small>{[b.plan >= 100 ? `기획 ${b.plan}자` : '', b.refs ? `이미지 ${b.refs}장` : '', b.files ? `파일 ${b.files}개` : '', ...b.kinds].filter(Boolean).join(' · ')}</small></span>;
+  return <span className="rp-brief doc">{b.kinds.filter((k) => k !== '드롭박스').join(' · ')}<small>{[b.kinds.includes('드롭박스') ? '드롭박스' : '', b.refs ? `이미지 ${b.refs}장` : '', b.files ? `파일 ${b.files}개` : ''].filter(Boolean).join(' · ') || '문서 · 링크'}</small></span>;
 }
 
 /* 요청 하나의 날짜별 기록 */

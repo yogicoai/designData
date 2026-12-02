@@ -8,9 +8,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { H4, RefImg, copyText } from './ui';
 import { api, uploadResult, dropboxLink } from '@/lib/client/api';
 import { fmtDT } from '@/lib/shared/dates';
+import { fmtSize } from '@/lib/shared/files';
 
 const fileUrl = (id, p, dl) => `/api/requests/${id}/results/file?p=${encodeURIComponent(p)}${dl ? '&dl=1' : ''}`;
-const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : n >= 1024 ? Math.round(n / 1024) + 'KB' : (n || 0) + 'B');
 
 export default function ResultsPanel({ r, s, me, toast, onZoom, onChanged, onMark, bare }) {
   const [data, setData] = useState(null);
@@ -41,14 +41,13 @@ export default function ResultsPanel({ r, s, me, toast, onZoom, onChanged, onMar
 
   async function upload(files) {
     if (!files.length || busy) return;
-    const max = data?.uploadMax || Infinity;
-    const big = files.filter((f) => f.size > max);
-    if (big.length) toast(`${big.map((f) => f.name).join(', ')}: 너무 커서 드롭박스 폴더에 직접 넣어 주세요.`);
-    const ok = files.filter((f) => f.size <= max);
+    const ok = files.filter((f) => f.size);
+    if (ok.length < files.length) toast('빈 파일은 빼고 올려요.');
     let done = 0;
     for (const f of ok) {
-      setBusy(`${cur}차 완성본${isFix ? '(수정 반영본)' : ''}으로 올리는 중… ${done + 1}/${ok.length} · ${f.name}`);
-      try { await uploadResult(r.id, cur, f); done++; } catch (e) { toast(`${f.name}: ${e?.message || '올리지 못했어요.'}`); }
+      const say = (pct) => setBusy(`${cur}차 완성본${isFix ? '(수정 반영본)' : ''}으로 올리는 중… ${done + 1}/${ok.length} · ${f.name}${pct > 0 ? ` · ${pct}%` : ''}`);
+      say(0);
+      try { await uploadResult(r.id, cur, f, { onProgress: say }); done++; } catch (e) { toast(`${f.name}: ${e?.message || '올리지 못했어요.'}`); }
     }
     setBusy('');
     await load();

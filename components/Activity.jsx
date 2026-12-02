@@ -13,8 +13,10 @@ import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
 import { canHideEvent } from '@/lib/shared/history';
 import { REV_STATES, revLabel, revIndex } from '@/lib/shared/revs';
 import { teamColor, teamsOf } from '@/lib/shared/constants';
-import { api, uploadImage, deleteFile } from '@/lib/client/api';
-import { IMG_TYPES, MAX_IMG_BYTES, LEAD } from '@/lib/shared/constants';
+import { api } from '@/lib/client/api';
+import { LEAD } from '@/lib/shared/constants';
+import { MAX_POST_FILES } from '@/lib/shared/files';
+import { useAttach, droppedFiles, busyText, FileRows, FileList } from './Attach';
 import { formOf } from '@/lib/shared/forms';
 import { fmt, fmtKst, fmtMeet, bizBetween } from '@/lib/shared/dates';
 import { statusLabel } from '@/lib/shared/model';
@@ -22,7 +24,6 @@ import { catsFor, catLabel, isRevCat, TALK } from '@/lib/shared/posts';
 
 const MAX_IMG = 10;
 const POLL_MS = 20000;
-let seq = 0;
 const staffTxt = (k) => (k === '전체' ? '마스터' : `${k} 담당`);
 const whoColor = (staff) => (staff && staff !== '전체' ? teamColor(staff) : staff ? '#3FA6D3' : '#8B95A1');
 
@@ -135,7 +136,12 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
   const [focus, setFocus] = useState(false);
   const [tags, setTags] = useState(autoTo);
   const [editTo, setEditTo] = useState(false);
-  const [imgs, setImgs] = useState([]);
+  const at = useAttach({
+    role: 'fb', toast, imgWord: '캡처', maxImg: MAX_IMG, maxFiles: MAX_POST_FILES,
+    // 수정 요청 탭: 붙인 캡처는 올라가자마자 표시 화면으로 (말 대신 이미지 위에 '이 부분')
+    onImage: (id, first) => { if (revMode && first) setMarking((m) => m || { src: '/api/files/' + id, name: '붙인 캡처' }); },
+  });
+  const imgs = at.imgs;
   const [marks, setMarks] = useState([]); // 수정 위치 표시 [{src, x, y, note, t?…}] — 이미지별로 붙어 있음
   const [marking, setMarking] = useState(null); // 지금 표시하는 이미지 { src, name }
   const [rounds, setRounds] = useState(null); // 수정 요청 탭: 이미지가 있는 완성본 차수 [{ n, imgs }] 최신 먼저
@@ -144,7 +150,7 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
   const fileRef = useRef(null);
   const taRef = useRef(null);
   const boxRef = useRef(null);
-  const expanded = revMode || focus || !!text || cat !== TALK || imgs.length > 0 || marks.length > 0;
+  const expanded = revMode || focus || !!text || cat !== TALK || imgs.length > 0 || at.files.length > 0 || marks.length > 0;
 
   // 항목을 고르면 그 칸이 보이게 — 위에 고정된 줄에 가리지 않게 scroll-padding 을 씀
   const open = (k) => { setCat(k); setFocus(true); setTimeout(() => { taRef.current?.focus({ preventScroll: true }); boxRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 0); };
@@ -180,10 +186,10 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
     const t = e.target;
     if (t && t !== document.body && !host.contains(t)) return;
     if (t && t !== document.body && !box.contains(t) && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
-    const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+    const files = [...(e.clipboardData?.files || [])];
     if (!files.length) return;
     e.preventDefault();
-    addFiles(files);
+    at.add(files);
   };
   useEffect(() => {
     if (!revMode || !(canRev || (doneMode && me.isAdmin))) return undefined;
@@ -192,7 +198,7 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
     return () => document.removeEventListener('paste', on);
   }, [revMode, canRev, doneMode, me.isAdmin]);
 
-  function reset() { setCat(def); setText(''); setImgs([]); setMarks([]); setTags(autoTo()); setEditTo(false); setFocus(false); }
+  function reset() { setCat(def); setText(''); at.clear(); setMarks([]); setTags(autoTo()); setEditTo(false); setFocus(false); }
   const doneMarking = (list) => {
     const src = marking.src;
     setMarks((cur) => replaceMarks(cur, src, list));
@@ -200,37 +206,15 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
     if (list.length && cat === TALK && allowed.includes('fix')) setCat('fix');
   };
   const nOn = (src) => marks.filter((m) => m.src === src).length;
-  const removeImg = (x) => { setImgs((cur) => cur.filter((y) => y.k !== x.k)); setMarks((cur) => cur.filter((m) => m.src !== '/api/files/' + x.id)); if (x.id) deleteFile(x.id); };
-
-  async function addFiles(files) {
-    const ok = files.filter((f) => IMG_TYPES.includes(f.type));
-    if (ok.length < files.length) toast('PNG, JPG, GIF, WEBP 이미지만 올릴 수 있어요.');
-    const room = MAX_IMG - imgs.length;
-    if (room <= 0) { toast(`캡처는 한 번에 ${MAX_IMG}장까지예요.`); return; }
-    let first = true;
-    for (const file of ok.slice(0, room)) {
-      if (file.size > MAX_IMG_BYTES) { toast(`${file.name}: 20MB를 넘어서 올릴 수 없어요.`); continue; }
-      const k = 'i' + ++seq;
-      const local = URL.createObjectURL(file);
-      setImgs((cur) => [...cur, { k, id: null, local, busy: true }]);
-      try {
-        const id = await uploadImage(file, 'fb');
-        setImgs((cur) => cur.map((x) => (x.k === k ? { ...x, id, busy: false } : x)));
-        // 수정 요청 탭: 붙인 캡처는 올라가자마자 표시 화면으로 (말 대신 이미지 위에 '이 부분')
-        if (revMode && first) { first = false; setMarking((m) => m || { src: '/api/files/' + id, name: '붙인 캡처' }); }
-      } catch (e) {
-        setImgs((cur) => cur.filter((x) => x.k !== k));
-        toast(e?.message || '캡처를 올리지 못했어요.');
-      }
-    }
-  }
+  const removeImg = (x) => { at.removeImg(x, true); setMarks((cur) => cur.filter((m) => m.src !== '/api/files/' + x.id)); };
+  const fileRows = <FileRows files={at.files} onRemove={(x) => at.removeFile(x, true)} />;
 
   async function submit() {
-    if (!text.trim() && !marks.length) { toast(doneMode ? '고친 곳을 이미지에 표시하거나, 무엇을 고쳤는지 적어 주세요.' : revMode ? '이미지에 고칠 곳을 표시하거나, 어떻게 고칠지 적어 주세요.' : '내용을 적어 주세요.'); taRef.current?.focus(); return; }
-    if (imgs.some((x) => x.busy)) { toast('캡처를 올리는 중이에요. 끝나면 다시 눌러 주세요.'); return; }
+    if (!text.trim() && !marks.length && !at.files.length) { toast(doneMode ? '고친 곳을 이미지에 표시하거나, 무엇을 고쳤는지 적어 주세요.' : revMode ? '이미지에 고칠 곳을 표시하거나, 어떻게 고칠지 적어 주세요.' : '내용을 적어 주세요.'); taRef.current?.focus(); return; }
+    if (at.busy) { toast('파일을 올리는 중이에요. 다 올라가면 다시 눌러 주세요.'); return; }
     setBusy(true);
     try {
-      const j = await api(`/api/requests/${r.id}/posts`, { method: 'POST', body: { cat, text: text.trim(), images: imgs.map((x) => x.id).filter(Boolean), tags, marks } });
+      const j = await api(`/api/requests/${r.id}/posts`, { method: 'POST', body: { cat, text: text.trim(), images: imgs.map((x) => x.id).filter(Boolean), files: at.files.filter((x) => x.id).map(({ id, name }) => ({ id, name })), tags, marks } });
       reset();
       toast(doneMode ? '완료 보고를 보냈어요. 요청자에게 확인 요청이 갔어요.' : j.notified ? `남겼어요. ${j.notified}명에게 알림이 갔어요.` : '남겼어요.');
       onPosted();
@@ -247,7 +231,7 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
   const shown = rounds?.length ? rounds : hasRes && r.results?.thumbs?.length ? [{ n: r.results.round, imgs: r.results.thumbs }] : [];
   const curRound = shown.find((g) => g.n === pick) || shown[0];
   const editor = marking && <MarkEditor src={marking.src} name={marking.name} marks={marks.filter((m) => m.src === marking.src)} start={startOf(marks, marking.src)} onClose={() => setMarking(null)} onDone={doneMarking} />;
-  const fileInput = <input type="file" ref={fileRef} accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden onChange={(e) => { addFiles([...e.target.files]); e.target.value = ''; }} />;
+  const fileInput = <input type="file" ref={fileRef} multiple hidden onChange={(e) => { at.add([...e.target.files]); e.target.value = ''; }} />;
   const marksBox = marks.length > 0 && (
     <div className="qc-marks">
       <MarksBlock marks={marks} onZoom={onZoom} />
@@ -282,17 +266,17 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
       onChange={(e) => setText(e.target.value)}
       onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } }}
       onPaste={(e) => {
-        const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
-        if (files.length) { e.preventDefault(); addFiles(files); }
+        const files = [...(e.clipboardData?.files || [])];
+        if (files.length) { e.preventDefault(); at.add(files); }
       }}
       onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => { const files = [...(e.dataTransfer?.files || [])]; if (files.length) { e.preventDefault(); addFiles(files); } }}
+      onDrop={(e) => { const files = droppedFiles(e.dataTransfer, toast); if (files.length) { e.preventDefault(); e.stopPropagation(); at.add(files); } }}
     />
   );
 
   /* ── 수정 요청 탭: ① 이미지에 표시 → ② 덧붙일 말(선택) → 보내기 ── */
   if (revMode) return (
-    <div className={'qc on qc-rev' + (doneMode ? ' qc-done' : '')} ref={boxRef} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const files = [...(e.dataTransfer?.files || [])]; if (files.length) { e.preventDefault(); addFiles(files); } }}>
+    <div className={'qc on qc-rev' + (doneMode ? ' qc-done' : '')} ref={boxRef} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const files = droppedFiles(e.dataTransfer, toast); if (files.length) { e.preventDefault(); at.add(files); } }}>
       <div className="qc-title"><Icon name={doneMode ? 'check' : 'flag'} size={16} />{doneMode ? '고친 곳 알리기 (완료 보고)' : '새 수정 요청 남기기'}</div>
       <div className="qc-step"><b>1</b><span>{doneMode ? '고친 곳을 이미지 위에 표시해 주세요' : '고칠 곳을 이미지 위에 표시해 주세요'}</span><small>{doneMode ? '고친 화면을 캡처해 붙여 넣거나(Ctrl+V) 올린 완성본을 누르면 바로 표시 화면이 열려요' : shown.length ? '완성본을 누르거나, 캡처를 붙여 넣으면(Ctrl+V) 바로 표시 화면이 열려요' : '화면을 캡처해 붙여 넣으면(Ctrl+V) 바로 표시 화면이 열려요'}</small></div>
       {shown.length > 1 && (
@@ -321,18 +305,19 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
               <button type="button" className={'pk' + (n ? ' on' : '')} disabled={!x.id} onClick={() => setMarking({ src, name: '붙인 캡처' })}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={x.local || src} alt="" />
-                <span>{x.busy ? '올리는 중…' : n ? `${n}곳 표시함` : '눌러서 표시'}</span>
+                <span>{x.busy ? busyText(x) : n ? `${n}곳 표시함` : '눌러서 표시'}</span>
               </button>
-              {!x.busy && <button type="button" className="x" aria-label="캡처 빼기" onClick={() => removeImg(x)}>✕</button>}
+              <button type="button" className="x" aria-label={x.busy ? '올리기 취소' : '캡처 빼기'} onClick={() => removeImg(x)}>✕</button>
             </div>
           );
         })}
         <button type="button" className="qc-add" onClick={() => fileRef.current?.click()}>
           <Icon name="image" size={20} />
-          <b>캡처 붙이기</b>
+          <b>캡처 · 파일</b>
           <small>Ctrl+V · 눌러서 고르기</small>
         </button>
       </div>
+      {fileRows}
       {marksBox}
       <div className="qc-step"><b>2</b><span>덧붙일 말</span><small>{marks.length ? '선택 — 표시만 해도 보낼 수 있어요' : '이미지 없이 글로만 남겨도 돼요'}</small></div>
       {textArea(doneMode ? '예: 메인 배너 문구 고쳐서 사이트에 반영했어요. 확인 부탁드려요. (선택)' : marks.length ? '전체적으로 바랄 점이 있으면 적어 주세요 (선택)' : '어디를 어떻게 고치면 되는지 적어 주세요. 예: 메인 배너 문구 ‘겨울엔요기보’ → ‘겨울엔 요기보’', 2)}
@@ -345,7 +330,7 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
       {toLine}
       <div className="qc-foot">
         <span className="sp" />
-        {(text || imgs.length > 0 || marks.length > 0) && <button type="button" className="btn ghost sm" onClick={reset}>비우기</button>}
+        {(text || imgs.length > 0 || at.files.length > 0 || marks.length > 0) && <button type="button" className="btn ghost sm" onClick={reset}>비우기</button>}
         <button type="button" className="btn primary sm" disabled={busy} onClick={submit}>{busy ? '보내는 중…' : doneMode ? (marks.length ? `완료 보고 보내기 · 표시 ${marks.length}곳` : '완료 보고 보내기') : marks.length ? `${catLabel(cat)} 보내기 · 표시 ${marks.length}곳` : `${catLabel(cat)} 보내기`}</button>
       </div>
       {fileInput}
@@ -381,20 +366,22 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
                 return (
                   <div className="thumb" key={x.k}>
                     <RefImg src={x.local || '/api/files/' + x.id} onZoom={onZoom} />
-                    {x.busy ? <span className="busy">올리는 중…</span> : <button type="button" className="x" aria-label="캡처 빼기" onClick={() => removeImg(x)}>✕</button>}
+                    {x.busy && <span className="busy">{busyText(x)}</span>}
+                    <button type="button" className="x" aria-label={x.busy ? '올리기 취소' : '캡처 빼기'} onClick={() => removeImg(x)}>✕</button>
                     {x.id && <button type="button" className="mark-btn" onClick={() => setMarking({ src: '/api/files/' + x.id, name: '캡처' })}>{n ? `${n}곳 표시함` : '위치 표시'}</button>}
                   </div>
                 );
               })}
             </div>
           )}
+          {fileRows}
           {marksBox}
           {rev && !marks.length && r.results?.round > 0 && <p className="hint qc-tip">‘수정 요청’ 탭에서 완성본 이미지를 누르면 고칠 곳을 바로 표시할 수 있어요.</p>}
           {editor}
           {fileInput}
           {toLine}
           <div className="qc-foot">
-            <button type="button" className="btn ghost sm" onClick={() => fileRef.current?.click()}><Icon name="image" size={16} />캡처 첨부</button>
+            <button type="button" className="btn ghost sm" onClick={() => fileRef.current?.click()}><Icon name="clip" size={16} />캡처 · 파일 첨부</button>
             <span className="sp" />
             <button type="button" className="btn ghost sm" onClick={reset}>취소</button>
             <button type="button" className="btn primary sm" disabled={busy} onClick={submit}>{busy ? '보내는 중…' : '보내기'}</button>
@@ -535,6 +522,7 @@ function Post({ r, p, me, reload, toast, onZoom, nested }) {
         : <div className="po-text">{p.text}</div>}
       {/* 표시를 단 이미지는 아래 표시 보기에 나오니 썸네일로 또 보이지 않게 (요청서 '요청 내용'과 같은 방식) */}
       {plainImgs.length > 0 && <div className="thumbs sm">{plainImgs.map((id) => <div className="thumb" key={id}><RefImg src={'/api/files/' + id} onZoom={onZoom} /></div>)}</div>}
+      <FileList files={p.files} toast={toast} />
       <MarksBlock marks={p.marks} onZoom={onZoom} onToggle={me?.isAdmin ? async (i, done) => { try { await api(`/api/requests/${r.id}/posts/${p.id}/marks`, { method: 'PATCH', body: { i, done } }); await reload(); } catch (e) { toast(e?.message || '표시하지 못했어요.'); } } : null} />
       {p.rev && <RevFlow r={r} p={p} me={me} reload={reload} toast={toast} />}
       <div className="po-foot2">

@@ -11,6 +11,7 @@ import { Chip, Icon, RefImg, copyText } from './ui';
 import MeetPicker from './MeetPicker';
 import { Talk, HistoryTab, useActivity, bigCount, ReadMark } from './Activity';
 import { MarksBlock } from './MarkEditor';
+import { FileList } from './Attach';
 import ResultsPanel from './ResultsPanel';
 import { Avatar, DateBadge, personColor, ProgressBar } from './FeedView';
 import { api } from '@/lib/client/api';
@@ -452,12 +453,13 @@ function DrawerBody({ row, me, roster, onClose, onEdit, onAlert, refresh, onRead
                     </ul>
                   </div>
                 )}
-                {(!!r.refImages?.length || r.ref) && (
+                {(!!r.refImages?.length || !!r.refFiles?.length || r.ref) && (
                   <div className="fp-sec">
-                    <h4>{r.kind === 'quick' ? '캡처' : cfg.refs.short}</h4>
+                    <h4>{[r.refImages?.length || r.ref ? (r.kind === 'quick' ? '캡처' : cfg.refs.short) : '', r.refFiles?.length ? `첨부 파일 ${r.refFiles.length}개` : ''].filter(Boolean).join(' · ')}</h4>
                     {!!r.marks?.length && <MarksBlock marks={r.marks} onZoom={onZoom} />}
                     {r.refImages?.some((id) => !(r.marks || []).some((m) => m.src === '/api/files/' + id)) && <div className="thumbs" style={{ marginTop: r.marks?.length ? 10 : 0, marginBottom: r.ref ? 12 : 0 }}>{r.refImages.filter((id) => !(r.marks || []).some((m) => m.src === '/api/files/' + id)).map((id) => <div className="thumb" key={id}><RefImg src={'/api/files/' + id} onZoom={onZoom} /></div>)}</div>}
-                    {r.ref && <div className="memo" style={{ marginTop: 0 }}>{linkify(r.ref)}</div>}
+                    <FileList files={r.refFiles} toast={toast} />
+                    {r.ref && <div className="memo" style={{ marginTop: r.refFiles?.length ? 10 : 0 }}>{linkify(r.ref)}</div>}
                   </div>
                 )}
               </div>
