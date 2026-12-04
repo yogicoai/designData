@@ -47,7 +47,7 @@ export function AlertBox({ title, msg, onClose }) {
     return () => document.removeEventListener('keydown', esc, true);
   }, [onClose]);
   return (
-    <div className="modal-bg" role="alertdialog" aria-modal="true" aria-label={title} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="modal-bg" role="alertdialog" aria-modal="true" aria-label={title}>
       <div className="modal">
         <b>{title}</b>
         <p>{msg}</p>

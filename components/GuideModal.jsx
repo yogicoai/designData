@@ -74,7 +74,7 @@ export default function GuideModal({ me, rows, onClose, onOpen }) {
   const pickRole = (k) => { setRole(k); setI(0); };
 
   return (
-    <div className="modal-bg gm-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="modal-bg gm-bg">
       <div className="gm" role="dialog" aria-modal="true" aria-labelledby="gm-t" tabIndex={-1} ref={box}>
         <div className="gm-top">
           <b>사용 방법</b>

@@ -253,17 +253,17 @@ export default function DeskApp() {
   /* ---------- 서랍 · 단축키 ---------- */
   const openDrawer = useCallback((id) => { setPanel(null); setOpenId(id); }, []);
   const closeDrawer = useCallback(() => { setOpenId(null); setPanel((p) => (p === 'users' ? null : p)); }, []);
+  /* 업무 요청하기 · 요청 상세 · 계정 관리 · 비밀번호 창은 X(또는 [취소])로만 닫음 — 배경을 잘못 누르거나 Esc 를 눌러
+     쓰던 창이 닫히던 것(12-04 사용자 "X 표시 눌렀을 때만"). Esc 는 쓰는 칸이 없는 사용 방법 창 · 이미지 크게 보기만 닫음 */
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
       if (guide) { setGuide(false); return; }
-      if (zoom) { setZoom(null); return; }
-      if (openId || panel === 'users') { closeDrawer(); return; }
-      if (compose && !editing) setCompose(null);
+      if (zoom) setZoom(null);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [guide, zoom, openId, panel, closeDrawer, compose, editing]);
+  }, [guide, zoom]);
   useEffect(() => { if (openId && data.loaded && !rowMap.has(openId)) setOpenId(null); }, [openId, rowMap, data.loaded]);
 
   /* 첨부 칸 밖에 파일을 떨어뜨려도 브라우저가 그 파일로 넘어가지 않게 (쓰던 내용이 날아감) */
@@ -427,8 +427,8 @@ export default function DeskApp() {
         </main>
       </div>
 
-      {/* 업무 요청하기 팝업 — 닫아도 내용이 남게 늘 그려 두고 숨김 */}
-      <div className="overlay" hidden={!compose} onClick={(e) => { if (e.target === e.currentTarget) closeCompose(); }}>
+      {/* 업무 요청하기 팝업 — 닫아도 내용이 남게 늘 그려 두고 숨김. 배경을 눌러도 안 닫힘(X 로만) */}
+      <div className="overlay" hidden={!compose}>
         <Compose
           compose={compose}
           me={me}
@@ -445,7 +445,7 @@ export default function DeskApp() {
       </div>
 
       {(openRow || panel === 'users') && (
-        <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget) closeDrawer(); }}>
+        <div className="overlay">
           {panel === 'users' ? (
             <UsersEditor roster={data.roster} me={me} onClose={closeDrawer} onSaved={() => refresh(true)} toast={toast} />
           ) : (
@@ -467,7 +467,7 @@ export default function DeskApp() {
         </div>
       )}
       {panel === 'password' && (
-        <div className="modal-bg" role="dialog" aria-modal="true" aria-label="비밀번호 바꾸기" onClick={(e) => { if (e.target === e.currentTarget) setPanel(null); }}>
+        <div className="modal-bg" role="dialog" aria-modal="true" aria-label="비밀번호 바꾸기">
           <div className="modal pw-box">
             <b>비밀번호 바꾸기</b>
             <p>바꾸면 다른 기기에서는 다시 로그인해야 해요.</p>

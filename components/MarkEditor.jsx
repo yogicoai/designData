@@ -231,7 +231,7 @@ export default function MarkEditor({ src, name, marks: initial, start = 1, onDon
 
   const guide = tool === 'arrow' ? '옮길 것에서 옮길 곳까지 끌어 주세요' : '고칠 곳을 누르면 번호, 끌면 네모가 표시돼요';
   return (
-    <div className="modal-bg mk-bg" role="dialog" aria-modal="true" aria-label={readOnly ? '수정 위치 보기' : '고칠 곳 표시'} onClick={(e) => { if (e.target === e.currentTarget) tryClose(); }}>
+    <div className="modal-bg mk-bg" role="dialog" aria-modal="true" aria-label={readOnly ? '수정 위치 보기' : '고칠 곳 표시'}>
       <div className={'mk-editor' + (readOnly ? ' ro' : '')}>
         <div className="mk-top">
           <b>{readOnly ? '수정 위치 보기' : '고칠 곳 표시'}</b>
