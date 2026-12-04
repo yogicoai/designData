@@ -1,7 +1,8 @@
 'use client';
 /* 피드 — 첫 화면 (2026-12-02 Flow 처럼 · 2026-12-04 피드백으로 간단하게)
    요청이 지금 어디까지 왔는지만 보임: [전체 | 내 요청] · 보기 · 팀 → 카드(요청자 · 제목 · 일정 · 진행 5칸).
-   [업무 요청하기]는 어느 화면에서나 보이게 탭 줄로 옮기고, 사용 방법은 '?' 창(GuideModal)으로 옮김. 댓글은 접어 두고 누르면 펼침.
+   [업무 요청하기]는 어느 화면에서나 보이게 머리(DeskApp — 프로필 밑, 스크롤하면 탭 줄에 작은 버튼)에, 사용 방법은 '?' 창(GuideModal)으로 옮김.
+   댓글은 마지막 하나만 보이고 '댓글 N개 모두 보기'를 누르면 카드 아래에 다 펼침(팝업 안 엶 — 12-04 오후 피드백 2번).
    완료된 카드는 연초록(12-02 사용자) */
 import { useEffect, useMemo, useState } from 'react';
 import { Icon, Chip } from './ui';
@@ -74,10 +75,74 @@ export function ProgressBar({ r, rv, s, compact, noNow }) {
 const DEPT_COLOR = { 마케팅디자인: '#3FA6D3', 온라인고객지원팀: '#3D8FA6', 영업: '#8A7A5C', 경영지원: '#4E9F8B', 임원: '#5F6B7A' };
 export const personColor = (p) => (p?.staff && p.staff !== '전체' ? teamColor(p.staff) : DEPT_COLOR[p?.team] || '#8B95A1');
 
-function FeedCard({ x, owner, onOpen, me, toast, onChanged }) {
+/* 댓글 모두 보기 (12-04 오후 피드백: 상세 창을 열지 말고 카드 아래에 펼쳐서) — 상세의 글 목록을 한 줄로 펴서
+   게시글 → 그 글의 재수정 요청 · 답글 순서로, 오래된 것부터 */
+const flatPosts = (list, d = 0, out = []) => {
+  for (const v of list) {
+    out.push({ v, d });
+    flatPosts(v.followUps || [], d + 1, out);
+    flatPosts(v.replies || [], d + 1, out);
+  }
+  return out;
+};
+function FeedComments({ r, onZoom }) {
+  const [posts, setPosts] = useState(null);
+  const [err, setErr] = useState('');
+  const n = r.chat?.n || 0;
+  useEffect(() => {
+    let off = false;
+    api(`/api/requests/${r.id}/activity`)
+      .then((j) => { if (!off) { setPosts(flatPosts(j.posts || [])); setErr(''); } })
+      .catch((e) => { if (!off) setErr(e?.message || '댓글을 불러오지 못했어요.'); });
+    return () => { off = true; };
+  }, [r.id, n]); // 새 댓글이 생기면 다시 불러옴
+  if (err) return <p className="fcm-note">{err}</p>;
+  if (!posts) return <p className="fcm-note">댓글을 불러오는 중이에요…</p>;
+  if (!posts.length) return <p className="fcm-note">아직 댓글이 없어요.</p>;
+  return (
+    <ol className="fcm-list" aria-label={`${r.title} 댓글`}>
+      {posts.map(({ v, d }) => {
+        if (v.deleted) return <li key={v.id} className="fcm del" style={{ '--d': Math.min(d, 2) }}><p>삭제된 댓글이에요</p></li>;
+        const marked = new Set((v.marks || []).map((m) => m.src));
+        const imgs = (v.images || []).map((id) => '/api/files/' + id);
+        const nMarks = (v.marks || []).length;
+        return (
+          <li key={v.id} className="fcm" style={{ '--d': Math.min(d, 2) }}>
+            <Avatar name={v.byName} color={personColor({ staff: v.staff })} size={30} />
+            <div>
+              <span className="fcm-h">
+                <b>{v.byName}</b>
+                <span className="fc-at">{fmtKst(v.at)}</span>
+                {v.cat && v.cat !== 'talk' && <span className={'po-cat' + (isRevCat(v.cat) ? ' rev' : '')}>{catLabel(v.cat)}</span>}
+              </span>
+              {v.text && <p>{v.text}</p>}
+              {(imgs.length > 0 || nMarks > 0 || (v.files || []).length > 0) && (
+                <div className="fcm-att">
+                  {imgs.slice(0, 4).map((u) => (
+                    <button key={u} type="button" className="fcm-th" aria-label="이미지 크게 보기" onClick={() => onZoom?.(u)}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={u} alt="" loading="lazy" />
+                      {marked.has(u) && <span className="fcm-mk" title="위치 표시가 있는 이미지"><Icon name="target" size={12} /></span>}
+                    </button>
+                  ))}
+                  {imgs.length > 4 && <span className="fcm-more">{`+${imgs.length - 4}`}</span>}
+                  {nMarks > 0 && <small>{`위치 표시 ${nMarks}곳`}</small>}
+                  {(v.files || []).length > 0 && <small>{`파일 ${v.files.length}개`}</small>}
+                </div>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function FeedCard({ x, owner, onOpen, me, toast, onChanged, onZoom }) {
   const { r, rv, s, st, live, start, who, team, teams = [] } = x;
   const canRev = (r.mine || me.isAdmin) && !['cancel', 'withdrawn'].includes(s);
   const [talk, setTalk] = useState(false);
+  const [all, setAll] = useState(false); // 댓글 모두 펼침
   const [kind, setKind] = useState('talk');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -129,7 +194,7 @@ function FeedCard({ x, owner, onOpen, me, toast, onChanged }) {
         </div>
       </button>
       <div className="fc-foot">
-        <button type="button" className="fc-talk-btn" aria-expanded={talk} onClick={() => setTalk((v) => !v)}><Icon name="chat" size={16} />{`댓글 ${r.chat?.n || 0}`}</button>
+        <button type="button" className="fc-talk-btn" aria-expanded={talk} onClick={() => { setTalk((v) => !v); setAll(false); }}><Icon name="chat" size={16} />{`댓글 ${r.chat?.n || 0}`}</button>
         {r.fb?.count > 0 && <span className="rev"><Icon name="redo" size={15} />{`수정 요청 ${r.fb.count}${r.revs?.total ? ` · 반영 ${(r.revs.done || 0) + (r.revs.ok || 0)}/${r.revs.total}` : ''}`}</span>}
         {r.results?.round > 0 && (
           <button type="button" className="fc-thumbs" title={`${r.results.round}차 완성본 · 파일 ${r.results.count}개`} aria-label={`${r.results.round}차 완성본 보기`} onClick={() => onOpen(r.id)}>
@@ -148,7 +213,8 @@ function FeedCard({ x, owner, onOpen, me, toast, onChanged }) {
       </div>
       {talk && (
         <div className="fc-talk">
-          {last && (
+          {all && <FeedComments r={r} onZoom={onZoom} />}
+          {last && !all && (
             <button type="button" className="fc-last" onClick={() => onOpen(r.id)}>
               <Avatar name={last.byName} size={32} />
               <div>
@@ -157,7 +223,7 @@ function FeedCard({ x, owner, onOpen, me, toast, onChanged }) {
               </div>
             </button>
           )}
-          {(r.chat?.n || 0) > 1 && <button type="button" className="linkbtn fc-all" onClick={() => onOpen(r.id)}>{`댓글 ${r.chat.n}개 모두 보기`}</button>}
+          {(r.chat?.n || 0) > 1 && <button type="button" className="linkbtn fc-all" aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? '댓글 접기' : `댓글 ${r.chat.n}개 모두 보기`}</button>}
           <form className="fc-input" onSubmit={send}>
             <Avatar name={me.label} color={me.staff ? '#3FA6D3' : '#8B95A1'} size={32} />
             {canRev && (
@@ -175,7 +241,7 @@ function FeedCard({ x, owner, onOpen, me, toast, onChanged }) {
   );
 }
 
-export default function FeedView({ rows, roster, me, loaded, onOpen, onCompose, toast, onChanged }) {
+export default function FeedView({ rows, roster, me, loaded, onOpen, onCompose, toast, onChanged, onZoom }) {
   const whoKey = `drq-feed-who:${me?.uid || ''}`;
   const [who, setWho] = useState(() => (store.get(whoKey) === 'mine' ? 'mine' : 'all')); // 전체 | 내 요청 (이 브라우저에 기억)
   const [filter, setFilter] = useState('open'); // open | done | all
@@ -214,9 +280,9 @@ export default function FeedView({ rows, roster, me, loaded, onOpen, onCompose, 
             <button type="button" aria-pressed={who === 'mine'} onClick={() => reset(setWho)('mine')}>{`내 요청${nMine ? ' ' + nMine : ''}`}</button>
           </div>
           <select aria-label="보기" value={filter} onChange={(e) => reset(setFilter)(e.target.value)}>
-            <option value="open">끝나지 않은 요청</option>
+            <option value="open">미완료 요청</option>
             <option value="done">완료된 요청</option>
-            <option value="all">모두 (취소 · 철회 포함)</option>
+            <option value="all">전체</option>
           </select>
           <div className="feed-teams" role="group" aria-label="팀">
             {[['', '모든 팀'], ...TEAMS.map((t) => [t.k, t.k])].map(([k, l]) => (
@@ -237,7 +303,7 @@ export default function FeedView({ rows, roster, me, loaded, onOpen, onCompose, 
           </div>
         ) : (
           <ol className="feed">
-            {shown.map((x) => <FeedCard key={x.r.id} x={x} owner={rosterByName.get(x.r.name)} onOpen={onOpen} me={me} toast={toast} onChanged={onChanged} />)}
+            {shown.map((x) => <FeedCard key={x.r.id} x={x} owner={rosterByName.get(x.r.name)} onOpen={onOpen} me={me} toast={toast} onChanged={onChanged} onZoom={onZoom} />)}
           </ol>
         )}
         {moreBtn}

@@ -1,5 +1,5 @@
 'use client';
-/* 오른쪽 위 계정 메뉴 — 내 이름 · 알림 켜기/끄기 · 설명 글 보기 · 앱으로 설치 · 비밀번호 바꾸기 · (담당 팀) 계정 관리 · 로그아웃 */
+/* 오른쪽 위 계정 메뉴 — 내 이름 · 알림 켜기/끄기 · 설명 글 보기 · (담당 팀) 요청자 화면으로 보기 · 앱으로 설치 · 비밀번호 바꾸기 · (담당 팀) 계정 관리 · 로그아웃 */
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './ui';
 import { staffLabel } from '@/lib/shared/users';
@@ -15,7 +15,7 @@ const PUSH_TEXT = {
   busy: '바꾸는 중…',
 };
 
-export default function AccountMenu({ me, push, onPush, install, onInstall, hints, onHints, onPassword, onUsers, onLogout }) {
+export default function AccountMenu({ me, push, onPush, install, onInstall, hints, onHints, asReq, onAsReq, onPassword, onUsers, onLogout }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -58,6 +58,15 @@ export default function AccountMenu({ me, push, onPush, install, onInstall, hint
             </div>
             <button type="button" role="switch" aria-checked={hints} aria-label="설명 글 보기" className="switch" onClick={() => onHints(!hints)}><span /></button>
           </div>
+          {me.isAdmin && (
+            <div className="acct-push">
+              <div>
+                <b><Icon name="eye" size={17} />요청자 화면으로 보기</b>
+                <small>{asReq ? '요청하는 분 · 다른 부서 화면으로 보고 있어요.' : '요청하는 분 · 다른 부서에게 보이는 화면을 미리 봐요.\n보기만 바뀌고 권한은 그대로예요.'}</small>
+              </div>
+              <button type="button" role="switch" aria-checked={!!asReq} aria-label="요청자 화면으로 보기" className="switch" onClick={() => { setOpen(false); onAsReq?.(!asReq); }}><span /></button>
+            </div>
+          )}
           {install !== 'hidden' && (
             <button type="button" role="menuitem" className="acct-item" disabled={install === 'installed'} onClick={pick(onInstall)}>
               <Icon name="install" size={17} />{install === 'installed' ? '앱으로 열려 있어요' : '앱으로 설치 (바탕화면 · 작업표시줄)'}

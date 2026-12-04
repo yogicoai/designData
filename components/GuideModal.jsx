@@ -1,7 +1,8 @@
 'use client';
 /* 사용 방법 창 (2026-12-04 피드백: "피드 맨 위 안내 대신, 처음 시작할 때 한 번 띄우고 · 맨 위 '?' 로 언제든 보게")
    - 한 장 = 실제 화면 그림 + 제목 + 한두 줄. [이전] [다음] · 아래 점 · 키보드 ← →
-   - 요청하는 분 5장 · 담당 팀 5장 (담당 팀 계정만 둘 다 볼 수 있음)
+   - 요청하는 분 5장 · 담당 팀 5장 (담당 팀 계정만 둘 다 볼 수 있음 — 요청자 계정엔 담당 팀 장이 아예 없음)
+   - 12-04 오후: 늘 요청하는 분부터. 담당 팀 계정은 요청하는 분 마지막 장에서 [다음 · 담당 팀] → 담당 팀 1장
    - 마지막 장에 '예시로 해 보기' = 제목이 [예시] 로 시작하는 요청 바로가기 (예시를 지우면 저절로 사라짐)
    - 그림 = assets/guide/*.jpg → /api/guide/<이름>.jpg (로그인 필요). 다시 찍으면 GUIDE_V 를 올릴 것(브라우저가 하루 동안 기억함)
    - 본 적 있는지는 이 브라우저에 사람마다 기억(guideKey) — 서버엔 남기지 않음 */
@@ -50,12 +51,16 @@ function hintOf(x, role) {
 }
 
 export default function GuideModal({ me, rows, onClose, onOpen }) {
-  const [role, setRole] = useState(me.isAdmin ? 'staff' : 'req');
-  const [i, setI] = useState(0);
+  // 12-04 오후 피드백: 요청하는 분 → 담당 팀 순서. 담당 팀 계정은 요청하는 분 5장을 넘기면 담당 팀 5장이 이어짐
+  const [pos, setPos] = useState({ role: 'req', i: 0 });
+  const { role, i } = pos;
   const box = useRef(null);
   const slides = SLIDES[role];
   const s = slides[i];
   const last = i === slides.length - 1;
+  const both = !!me.isAdmin; // 두 가지를 다 보는 계정 (요청자 계정은 요청하는 분 5장만)
+  const toStaff = last && role === 'req' && both; // 이 장 다음이 담당 팀 첫 장
+  const first = i === 0 && role === 'req';
 
   const examples = useMemo(() => rows
     .filter((x) => /^\[예시\]/.test(x.r.title || ''))
@@ -63,15 +68,19 @@ export default function GuideModal({ me, rows, onClose, onOpen }) {
     .sort((a, b) => a.p - b.p), [rows, role]);
 
   useEffect(() => { box.current?.focus(); }, []);
+  const next = () => setPos((p) => (p.i < SLIDES[p.role].length - 1 ? { ...p, i: p.i + 1 } : p.role === 'req' && both ? { role: 'staff', i: 0 } : p));
+  const prev = () => setPos((p) => (p.i > 0 ? { ...p, i: p.i - 1 } : p.role === 'staff' ? { role: 'req', i: SLIDES.req.length - 1 } : p));
   useEffect(() => {
     const on = (e) => {
-      if (e.key === 'ArrowRight') setI((v) => Math.min(v + 1, slides.length - 1));
-      if (e.key === 'ArrowLeft') setI((v) => Math.max(v - 1, 0));
+      if (e.key === 'ArrowRight') next();
+      if (e.key === 'ArrowLeft') prev();
     };
     document.addEventListener('keydown', on);
     return () => document.removeEventListener('keydown', on);
-  }, [slides.length]);
-  const pickRole = (k) => { setRole(k); setI(0); };
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [both]);
+  const pickRole = (k) => setPos({ role: k, i: 0 });
+  const setI = (n) => setPos((p) => ({ ...p, i: n }));
 
   return (
     <div className="modal-bg gm-bg">
@@ -80,8 +89,8 @@ export default function GuideModal({ me, rows, onClose, onOpen }) {
           <b>사용 방법</b>
           {me.isAdmin && (
             <div className="seg" role="group" aria-label="누구의 사용 방법">
-              <button type="button" aria-pressed={role === 'staff'} onClick={() => pickRole('staff')}>담당 팀</button>
               <button type="button" aria-pressed={role === 'req'} onClick={() => pickRole('req')}>요청하는 분</button>
+              <button type="button" aria-pressed={role === 'staff'} onClick={() => pickRole('staff')}>담당 팀</button>
             </div>
           )}
           <button type="button" className="btn ghost icon-btn" aria-label="닫기" onClick={onClose}><Icon name="close" size={18} /></button>
@@ -97,7 +106,7 @@ export default function GuideModal({ me, rows, onClose, onOpen }) {
           <p>{s.d}</p>
         </div>
 
-        {last && examples.length > 0 && (
+        {last && !toStaff && examples.length > 0 && (
           <div className="gm-ex">
             <span className="gm-ex-h"><Icon name="spark" size={16} />예시로 해 보기</span>
             {examples.map(({ x, h }) => (
@@ -114,12 +123,12 @@ export default function GuideModal({ me, rows, onClose, onOpen }) {
           <div className="gm-dots" role="group" aria-label="장 고르기">
             {slides.map((x, n) => <button key={x.img} type="button" aria-label={`${n + 1}. ${x.t}`} aria-current={n === i ? 'step' : undefined} onClick={() => setI(n)} />)}
           </div>
-          <button type="button" className="btn ghost" disabled={i === 0} onClick={() => setI(i - 1)}><Icon name="left" size={16} />이전</button>
-          {last
+          <button type="button" className="btn ghost" disabled={first} onClick={prev}><Icon name="left" size={16} />이전</button>
+          {last && !toStaff
             ? <button type="button" className="btn primary" onClick={onClose}>시작하기</button>
-            : <button type="button" className="btn primary" onClick={() => setI(i + 1)}>다음<Icon name="right" size={16} /></button>}
+            : <button type="button" className="btn primary" onClick={next}>{toStaff ? '다음 · 담당 팀' : '다음'}<Icon name="right" size={16} /></button>}
         </div>
-        {i === 0 && <p className="gm-tip">이 안내는 맨 위 <Icon name="help" size={15} /> 를 누르면 언제든 다시 볼 수 있어요.</p>}
+        {first && <p className="gm-tip">이 안내는 맨 위 <Icon name="help" size={15} /> 를 누르면 언제든 다시 볼 수 있어요.</p>}
       </div>
     </div>
   );

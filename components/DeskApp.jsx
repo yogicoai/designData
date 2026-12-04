@@ -35,7 +35,11 @@ const openParam = (url) => { try { return new URL(url, location.href).searchPara
 export default function DeskApp() {
   const [auth, setAuth] = useState('loading'); // loading | login | change | ok
   const [data, setData] = useState({ loaded: false, requests: [], reviews: {}, roster: [], notices: { unread: 0, items: [] } });
-  const [me, setMe] = useState({ uid: '', isAdmin: false });
+  const [realMe, setMe] = useState({ uid: '', isAdmin: false });
+  /* 요청자 화면으로 보기 (12-04 오후 피드백 4번: 담당 팀이 요청하는 분 · 다른 부서 화면을 보고 싶음)
+     화면만 요청자처럼 그림 — 서버 권한은 그대로라 남기는 글 · 누르는 버튼은 내 계정(담당 팀)으로 저장됨. 새로고침하면 꺼짐 */
+  const [asReq, setAsReq] = useState(false);
+  const me = useMemo(() => (asReq && realMe.isAdmin ? { ...realMe, isAdmin: false, staff: '', report: false, preview: true } : realMe), [realMe, asReq]);
   const [hash, setHash] = useState('');
   const [banner, setBanner] = useState('');
   const [toastMsg, setToastMsg] = useState('');
@@ -56,6 +60,16 @@ export default function DeskApp() {
   const pendingOpen = useRef('');
   const cameByLink = useRef(false); // 알림 · 링크로 들어왔으면 사용 방법 창을 먼저 띄우지 않음
   const installEvt = useRef(null);
+  const askRef = useRef(null);
+  const [askHidden, setAskHidden] = useState(false); // 머리의 [업무 요청하기]가 스크롤로 가려졌으면 탭 줄에 작은 버튼
+  useEffect(() => {
+    const el = askRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    // 위에 붙어 따라오는 탭 줄(약 50px) 밑으로 완전히 들어가면 가려진 것으로 봄. 좁은 화면은 버튼이 오른쪽 아래에 떠 있어서 늘 보임
+    const io = new IntersectionObserver(([e]) => setAskHidden(!e.isIntersecting), { rootMargin: '-56px 0px 0px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [auth]);
 
   const toast = useCallback((msg) => {
     setToastMsg(msg);
@@ -184,6 +198,7 @@ export default function DeskApp() {
     setGuide(false);
     setData({ loaded: false, requests: [], reviews: {}, roster: [], notices: { unread: 0, items: [] } });
     setMe({ uid: '', isAdmin: false });
+    setAsReq(false);
     setAuth('login');
   }
 
@@ -369,7 +384,9 @@ export default function DeskApp() {
           <button type="button" className="help-btn" aria-label="사용 방법" title="사용 방법" onClick={() => setGuide(true)}><Icon name="help" size={21} /></button>
           <NoticeBell notices={data.notices} onOpen={openNotice} onReadAll={readAllNotices} />
           <AccountMenu
-            me={me}
+            me={realMe}
+            asReq={asReq}
+            onAsReq={(on) => { setAsReq(on); setOpenId(null); toast(on ? '요청자 화면으로 바꿨어요. 보기만 바뀌어요.' : '담당 팀 화면으로 돌아왔어요.'); }}
             push={push}
             onPush={togglePush}
             install={install}
@@ -380,13 +397,15 @@ export default function DeskApp() {
             onUsers={() => { setOpenId(null); setPanel('users'); }}
             onLogout={logout}
           />
-          {/* 프로젝트 머리: 아이콘 · 이름 · 설명 (탭은 아래 .tabbar — 위에 붙어 따라옴) */}
+          {/* 프로젝트 머리: 아이콘 · 이름 · 설명 + 오른쪽 [업무 요청하기] (탭은 아래 .tabbar — 위에 붙어 따라옴)
+              12-04 오후 피드백 6번: 버튼을 이 줄 오른쪽(프로필 바로 밑)에 크게. 스크롤로 이 줄이 가려지면 탭 줄에 작은 버튼이 나옴(.ask-mini) */}
           <div className="proj">
             <span className="proj-ic"><Icon name="clipboard" size={26} /></span>
-            <div>
+            <div className="proj-t">
               <h1>디자인 요청 데스크</h1>
               <p>디자인 · VMD · 개발, 요청부터 완성본까지 한곳에서</p>
             </div>
+            <button type="button" ref={askRef} className="btn primary ask-btn" onClick={() => openCompose()}><Icon name="plus" size={20} />업무 요청하기</button>
           </div>
         </div>
       </header>
@@ -399,11 +418,18 @@ export default function DeskApp() {
             {tab('schedule', 'calendar', '일정표')}
             {me.isAdmin && tab('archive', 'folder', '문서 보관')}
           </nav>
-          <button type="button" className="btn primary ask-btn" onClick={() => openCompose()}><Icon name="plus" size={18} />업무 요청하기</button>
+          {askHidden && <button type="button" className="btn primary sm ask-mini" onClick={() => openCompose()}><Icon name="plus" size={17} />업무 요청하기</button>}
         </div>
       </div>
 
       <div className="wrap">
+        {me.preview && (
+          <div className="as-req" role="status">
+            <Icon name="eye" size={19} />
+            <span><b>요청자 화면으로 보는 중이에요.</b> 요청하는 분 · 다른 부서에게 보이는 그대로예요.<small>보기만 바뀌어요 — 남기는 글이나 누르는 버튼은 내 계정(담당 팀)으로 저장돼요.</small></span>
+            <button type="button" className="btn sm" onClick={() => { setAsReq(false); toast('담당 팀 화면으로 돌아왔어요.'); }}>담당 팀 화면으로</button>
+          </div>
+        )}
         {askPush && (
           <div className="ask-push">
             <Icon name="bell" size={20} />
@@ -418,7 +444,7 @@ export default function DeskApp() {
         )}
         <div className="banner" hidden={!banner}>{banner}</div>
         <main>
-          {view === 'feed' && <FeedView key={'f' + home} rows={rows} roster={data.roster} me={me} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} toast={toast} onChanged={() => refresh(true)} />}
+          {view === 'feed' && <FeedView key={'f' + home} rows={rows} roster={data.roster} me={me} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} toast={toast} onChanged={() => refresh(true)} onZoom={setZoom} />}
           {view === 'mine' && <MyWorkView key={'m' + home} rows={rows} me={me} loaded={data.loaded} onOpen={openDrawer} />}
           {view === 'list' && <ListView key={'l' + home} rows={rows} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} />}
           {view === 'schedule' && <ScheduleView key={'s' + home} rows={rows} onOpen={openDrawer} />}
@@ -447,7 +473,7 @@ export default function DeskApp() {
       {(openRow || panel === 'users') && (
         <div className="overlay">
           {panel === 'users' ? (
-            <UsersEditor roster={data.roster} me={me} onClose={closeDrawer} onSaved={() => refresh(true)} toast={toast} />
+            <UsersEditor roster={data.roster} me={realMe} onClose={closeDrawer} onSaved={() => refresh(true)} toast={toast} />
           ) : (
             <Drawer
               key={openRow.r.id}

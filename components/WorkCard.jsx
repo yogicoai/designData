@@ -5,7 +5,7 @@
    ③ 담당 · 일정: 늘 보이고, 바꾸면 [저장]이 나타남. 저장 전에 상태를 누르면 바꾼 칸도 같이 저장
       미팅 · 메모는 값이 있거나 [+ 미팅 · 메모]를 눌렀을 때만 (요청서가 더 잘 보이게) */
 import { useEffect, useRef, useState } from 'react';
-import { Icon } from './ui';
+import { Icon, stageVars } from './ui';
 import MeetPicker from './MeetPicker';
 import { api } from '@/lib/client/api';
 import { STAGES, ASSIGNEES } from '@/lib/shared/constants';
@@ -191,7 +191,7 @@ export default function WorkCard({ r, rv, s, st, me, g, toast, refresh, onAct, b
               const now = st === x.k;
               const past = !now && i < at;
               return (
-                <button key={x.k} type="button" className={(now ? 'now' : past ? 'past' : '') + (stopped && i === at ? ' was' : '')} style={{ '--c': `var(--s-${x.k})` }}
+                <button key={x.k} type="button" className={(now ? 'now' : past ? 'past' : '') + (stopped && i === at ? ' was' : '')} style={stageVars(x.k)}
                   aria-pressed={now} title={x.desc} disabled={off} onClick={() => pick(x.k)}>
                   <Icon name={past ? 'check' : x.icon} size={17} /><span>{x.label}</span>
                 </button>
@@ -200,7 +200,7 @@ export default function WorkCard({ r, rv, s, st, me, g, toast, refresh, onAct, b
           </div>
           <div className="stg-stop">
             {[['hold', '보류', 'pause'], ['cancel', '취소', 'close']].map(([k, label, ic]) => (
-              <button key={k} type="button" className={st === k ? 'now' : ''} style={{ '--c': `var(--s-${k})` }} aria-pressed={st === k} aria-expanded={stop === k} disabled={off} onClick={() => openStop(k)}>
+              <button key={k} type="button" className={st === k ? 'now' : ''} style={stageVars(k)} aria-pressed={st === k} aria-expanded={stop === k} disabled={off} onClick={() => openStop(k)}>
                 <Icon name={ic} size={15} /><span>{label}</span>
               </button>
             ))}

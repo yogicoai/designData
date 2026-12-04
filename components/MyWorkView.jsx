@@ -4,7 +4,7 @@
    - 상태 6칸(요청 · 예정 · 진행 · 검토 · 완료 · 보류)이 곧 거르개: 누르면 그 상태만, 다시 누르면 전체
    - 아무것도 안 고르면 '지금 할 일' = 요청 → 예정 → 진행 → 검토 순서로 묶어 보임 */
 import { useState } from 'react';
-import { Icon } from './ui';
+import { Icon, stageVars } from './ui';
 import RequestRow, { RowHead } from './RequestRow';
 import { STAGES, TEAMS, stageGroup, teamColor } from '@/lib/shared/constants';
 import { isOpenStatus } from '@/lib/shared/model';
@@ -36,7 +36,7 @@ export default function MyWorkView({ rows, me, loaded, onOpen }) {
       )}
       <div className="mw-stages" role="group" aria-label="상태별로 보기">
         {groups.map((g) => (
-          <button key={g.k} type="button" className={'mw-st' + (g.list.length ? '' : ' zero')} style={{ '--c': `var(--s-${g.k})` }} aria-pressed={pick === g.k} title={g.desc} onClick={() => setPick(pick === g.k ? '' : g.k)}>
+          <button key={g.k} type="button" className={'mw-st' + (g.list.length ? '' : ' zero')} style={stageVars(g.k)} aria-pressed={pick === g.k} title={g.desc} onClick={() => setPick(pick === g.k ? '' : g.k)}>
             <span className="k"><Icon name={g.icon} size={16} />{g.label}</span>
             <b className="mono">{g.list.length}</b>
           </button>
@@ -52,7 +52,7 @@ export default function MyWorkView({ rows, me, loaded, onOpen }) {
           </div>
         </div>
       ) : shown.map((g) => (
-        <section key={g.k} className="mw-group" style={{ '--c': `var(--s-${g.k})` }} aria-label={`${g.label} ${g.list.length}건`}>
+        <section key={g.k} className="mw-group" style={stageVars(g.k)} aria-label={`${g.label} ${g.list.length}건`}>
           <h3><Icon name={g.icon} size={18} />{g.label}<span className="mono">{g.list.length}</span><small>{g.desc}</small></h3>
           <div className="rows">
             <RowHead />
