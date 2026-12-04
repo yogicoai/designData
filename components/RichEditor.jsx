@@ -16,6 +16,7 @@ export default function RichEditor({ ref, onChange, toast, onZoom, placeholder }
   const linkRef = useRef(null);
   const savedRange = useRef(null);
   const busy = useRef(0);
+  const lastText = useRef({ html: null, text: '' });
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const [tb, setTb] = useState({});
@@ -82,14 +83,14 @@ export default function RichEditor({ ref, onChange, toast, onZoom, placeholder }
     const m = markAncestor();
     if (m) { m.replaceWith(...m.childNodes); edChanged(); return; }
     const s = getSelection();
-    if (!s.rangeCount || s.isCollapsed) { toast('형광펜을 칠할 글자를 먼저 선택하세요.'); return; }
+    if (!s.rangeCount || s.isCollapsed) { toast('형광펜을 칠할 글자를 먼저 골라 주세요.'); return; }
     const tmp = document.createElement('div');
     tmp.append(s.getRangeAt(0).cloneContents());
     exec('insertHTML', '<mark>' + sanitizeHtml(tmp.innerHTML).replace(/<\/?(p|h2|h3|blockquote|ul|ol|li)>/g, ' ') + '</mark>');
   }
   function openLink() {
     saveSel();
-    if (!savedRange.current || savedRange.current.collapsed) { toast('링크를 걸 글자를 먼저 선택하세요.'); return; }
+    if (!savedRange.current || savedRange.current.collapsed) { toast('링크를 걸 글자를 먼저 골라 주세요.'); return; }
     setLinkOpen(true);
     setTimeout(() => { if (linkRef.current) { linkRef.current.value = ''; linkRef.current.focus(); } }, 0);
   }
@@ -294,7 +295,21 @@ export default function RichEditor({ ref, onChange, toast, onZoom, placeholder }
 
   useImperativeHandle(ref, () => ({
     getHtml: () => sanitizeHtml(ED().innerHTML),
-    getText: () => ED().innerText.trim(),
+    getText: () => {
+      const ed = ED();
+      if (ed.offsetParent) return ed.innerText.trim();
+      // 숨은 단계에 있으면 innerText 가 줄바꿈을 잃음 → 화면 밖에 잠깐 그려서 읽음 (내용이 그대로면 지난번 것)
+      const html = ed.innerHTML;
+      if (lastText.current.html !== html) {
+        const c = ed.cloneNode(true);
+        c.removeAttribute('id');
+        c.style.cssText = 'position:fixed;left:-99999px;top:0;width:700px';
+        document.body.append(c);
+        lastText.current = { html, text: c.innerText.trim() };
+        c.remove();
+      }
+      return lastText.current.text;
+    },
     setHtml(html) { ED().innerHTML = html ? sanitizeHtml(html) : ''; syncEmpty(); },
     setPlain(text) { ED().innerHTML = String(text || '').split('\n').map((l) => `<p>${l ? escHtml(l) : '<br>'}</p>`).join(''); syncEmpty(); },
     clear() { ED().innerHTML = ''; syncEmpty(); setLinkOpen(false); },

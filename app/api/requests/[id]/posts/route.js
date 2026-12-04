@@ -15,6 +15,7 @@ import { bizDays } from '@/lib/shared/dates';
 import { teamsOf } from '@/lib/shared/constants';
 import { safeRel } from '@/lib/server/storage';
 import { recountRevs } from '@/lib/server/revs';
+import { startOnDeliver } from '@/lib/server/stage';
 
 /* 전달 사항 남기기
    게시글 { cat(항목), text, images(이미지 id), files([{ id, name }] 그 밖의 파일), tags(알림 받을 계정) } · 댓글/대댓글 { parent, text }
@@ -68,7 +69,7 @@ export const POST = handle(async (req, { params }) => {
   const rev = isRevCat(cat);
   const mine = !!r.ownerId && r.ownerId === session.uid;
   if (rev && !mine && !session.isAdmin) return fail('forbidden', `${catLabel(cat)}은 요청자(${r.name})만 남길 수 있어요. 고칠 점은 요청자에게 전해 주세요.`, 403);
-  if (rev && (s === 'withdrawn' || s === 'cancel')) return fail('forbidden', '철회·취소된 요청에는 수정·보완 요청을 남길 수 없어요.', 403);
+  if (rev && (s === 'withdrawn' || s === 'cancel')) return fail('forbidden', '철회 · 취소된 요청에는 수정 요청을 남길 수 없어요.', 403);
   // 알림 받을 사람: 보낸 목록이 없으면(피드에서 바로 단 댓글 등) 자동 — 담당 팀 → 요청자, 요청자 → 담당 팀, 다른 직원 → 둘 다
   const auto = Array.isArray(b.tags) ? null : session.isAdmin ? [r.ownerId] : [...(await staffIds(db, teamsOf(r))), ...(mine ? [] : [r.ownerId])];
   const want = [...new Set((auto || b.tags).filter((x) => /^p[a-f0-9]{16}$/.test(x || '') && x !== session.uid))].slice(0, MAX_TAGS);
@@ -91,7 +92,10 @@ export const POST = handle(async (req, { params }) => {
     await db.collection('requests').updateOne({ _id: id }, { $inc: { 'posts.count': 1 }, $set: { 'posts.at': now, updatedAt: now } });
   }
   // 담당 팀의 완료 보고 = 요청자 확인 차례 (완성본 파일 없이 캡처로 끝나는 사이트 수정 · 오류 수정)
-  if (cat === 'done' && session.isAdmin) await db.collection('requests').updateOne({ _id: id }, { $set: { reported: { at: now, by: session.label } } });
+  if (cat === 'done' && session.isAdmin) {
+    await db.collection('requests').updateOne({ _id: id }, { $set: { reported: { at: now, by: session.label } } });
+    if (!r.withdrawn) await startOnDeliver(db, id, session, '완료 보고가 올라와 ‘검토’로');
+  }
   // 피드 카드의 '댓글 N · 마지막 댓글' 미리보기
   await db.collection('requests').updateOne({ _id: id }, { $inc: { 'chat.n': 1 }, $set: { 'chat.last': { byName: session.label, text: clip(text, 80), at: now, ...(cat !== TALK ? { cat } : {}) } } });
   const put = new Set(await attachPostFiles(db, r, [...ids, ...files.map((f) => f.id)], session.uid));
@@ -111,10 +115,10 @@ export const POST = handle(async (req, { params }) => {
     await recountRevs(db, id);
     // 새 수정 요청이 오면 '최종 확인'은 다시 열림
     await db.collection('requests').updateOne({ _id: id, confirmedAt: { $exists: true } }, { $unset: { confirmedAt: '' } });
-    // 완료한 요청에 수정 요청이 오면 다시 '진행중' (12-02 사용자: "완료 처리했는데 재수정이 들어가면 다시 수정으로 돌아가고")
+    // 완료한 요청에 수정 요청이 오면 다시 '진행' (12-02 사용자: "완료 처리했는데 재수정이 들어가면 다시 수정으로 돌아가고")
     if (s === 'done') {
       const u = await db.collection('reviews').updateOne({ _id: id, status: 'done' }, { $set: { status: 'progress', updatedAt: now } });
-      if (u.modifiedCount) await logEvent(db, id, 'review', session, { changes: [{ k: 'status', label: '상태', from: 'done', to: 'progress' }], auto: `${catLabel(cat)}이 와서 다시 진행중` });
+      if (u.modifiedCount) await logEvent(db, id, 'review', session, { changes: [{ k: 'status', label: '상태', from: 'done', to: 'progress' }], auto: `${catLabel(cat)}이 와서 다시 ‘진행’으로` });
     }
   }
 

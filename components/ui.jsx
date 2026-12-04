@@ -21,10 +21,16 @@ export const H4 = ({ ic, children }) => (
   </h4>
 );
 
+/* 상태 이름표 — 아이콘 + 이름. s = 화면 상태(요청 · 예정 · 진행 · 검토 · 완료 · 보류/취소/철회, lib/shared/model.js stageOf) */
 export function Chip({ s }) {
-  const st = SMAP[s] || { label: '철회' };
-  return <span className="chip" style={{ '--c': `var(--s-${SMAP[s] ? s : 'withdrawn'})` }}>{st.label}</span>;
+  const st = SMAP[s] || SMAP.withdrawn;
+  return <span className="chip" style={{ '--c': `var(--s-${st.k})` }}><Icon name={st.icon} size={13} />{st.label}</span>;
 }
+
+/* 작은 표시(촉박 · 간단 · 수정 요청 …) — 아이콘 + 글자 (12-04 피드백: 글자만 있던 걸 아이콘과 같이) */
+export const Tag = ({ ic, cls = '', title, children }) => (
+  <span className={'flag' + (cls ? ' ' + cls : '')} title={title}><Icon name={ic} size={13} />{children}</span>
+);
 
 export function Toast({ msg }) {
   return <div className="toast" hidden={!msg}>{msg}</div>;
@@ -106,7 +112,7 @@ export function RefImg({ src, onZoom }) {
 }
 
 /* 클립보드 복사 (막혀 있으면 예전 방식으로 한 번 더) */
-export async function copyText(txt, toast, done = '복사했어요. Flow 게시물이나 댓글에 붙여 넣으세요.') {
+export async function copyText(txt, toast, done = '복사했어요. Flow 게시물이나 댓글에 붙여 넣어 주세요.') {
   try {
     await navigator.clipboard.writeText(txt);
     toast(done);

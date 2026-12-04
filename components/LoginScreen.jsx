@@ -94,13 +94,13 @@ export default function LoginScreen({ mode, me, onLoggedIn, onChanged, onLogout 
         {mode === 'change' ? (
           <>
             <h2>새 비밀번호를 정해 주세요</h2>
-            <p className="lg-sub">{me?.label ? `${me.label}님, ` : ''}처음 로그인했어요. 앞으로 쓸 비밀번호를 정하면 바로 시작해요.</p>
+            <p className="lg-sub">{`${me?.label ? `${me.label}님, ` : ''}처음 로그인했어요.\n앞으로 쓸 비밀번호를 정하면 바로 시작해요.`}</p>
             <PasswordFields needCurrent={false} submitLabel="시작하기" onDone={onChanged} onCancel={onLogout} />
           </>
         ) : (
           <>
             <h2>요청부터 완성본까지, 한곳에서</h2>
-            <p className="lg-sub">디자인 · VMD · 개발 요청을 여기서 주고받아요. 누가 맡았는지, 어디까지 왔는지, 완성본까지 언제든 확인할 수 있어요.</p>
+            <p className="lg-sub">{'디자인 · VMD · 개발 요청을 여기서 주고받아요.\n누가 맡았는지, 어디까지 왔는지 언제든 볼 수 있어요.'}</p>
             <ol className="lg-flow" aria-label="요청이 흘러가는 순서">
               {STEPS.map(([k, v], i) => <li key={k}><span className="n mono">{i + 1}</span><b>{k}</b><small>{v}</small></li>)}
             </ol>
@@ -112,7 +112,7 @@ export default function LoginScreen({ mode, me, onLoggedIn, onChanged, onLogout 
               <div className="lg-err" role="alert">{msg}</div>
               <button type="submit" className="btn primary" disabled={busy}>{busy ? '확인 중…' : '로그인'}</button>
             </form>
-            <p className="lg-help">처음이면 안내받은 임시 비밀번호로 들어온 뒤 새 비밀번호를 정해요. 비밀번호를 잊었으면 디자인팀에 초기화를 요청해 주세요.</p>
+            <p className="lg-help">{'처음이면 안내받은 임시 비밀번호로 들어와 새 비밀번호를 정해요.\n비밀번호를 잊었으면 디자인팀에 초기화를 요청해 주세요.'}</p>
           </>
         )}
       </div>

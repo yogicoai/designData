@@ -16,7 +16,7 @@ import { catLabel } from '@/lib/shared/posts';
 import { revLabel } from '@/lib/shared/revs';
 
 const C_STAFF = '#3FA6D3'; // 담당 팀 작업 (팔레트 검사 통과 — 글자는 늘 글자색, 색은 막대에만)
-const C_REQ = '#E07A3E'; // 요청자 확인 · 회신
+const C_REQ = '#6B5BB5'; // 요청자 확인 · 회신 (12-04: 주황은 경고 색이라 보라로 — 팔레트 검사 통과)
 const C_ONE = '#3FA6D3'; // 계열 하나짜리 막대
 
 const dayOf = (iso) => (iso ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso)) : '');
@@ -150,11 +150,11 @@ export default function ReportView({ onOpen }) {
   const tipProps = (lines) => ({ tabIndex: 0, onMouseMove: (e) => tipAt(e, lines), onMouseLeave: () => setTip(null), onFocus: (e) => tipAt(e, lines), onBlur: () => setTip(null) });
 
   function csv() {
-    const head = ['요청번호', '프로젝트', '종류', '팀', '부서', '요청자', '상태', '요청일', '라이브(희망)', '작업 기간(영업일)', '작업 시작', '작업 시작 D-N', '첫 완성본', '첫 완성본 D-N', '요청→첫 완성본(영업일)', '수정 요청(건)', '마지막 수정 요청', '마지막 수정 요청 D-N', '자료 전달(건)', '완료', '완료 D-N', '요청자 확인', '담당 팀 작업(영업일)', '요청자 확인·회신(영업일)', '기획 자료'];
+    const head = ['요청번호', '프로젝트', '종류', '팀', '요청자', '부서', '상태', '요청일', '라이브(희망)', '작업 기간(영업일)', '작업 시작', '작업 시작 D-N', '첫 완성본', '첫 완성본 D-N', '요청→첫 완성본(영업일)', '수정 요청(건)', '마지막 수정 요청', '마지막 수정 요청 D-N', '자료 전달(건)', '완료', '완료 D-N', '요청자 확인', '담당 팀 작업(영업일)', '요청자 확인 · 회신(영업일)', '기획 자료'];
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lastRev = (x) => x.revs[x.revs.length - 1];
     const lines = list.map((x) => [
-      x.no, x.title, x.kind === 'quick' ? '간단' : '프로젝트', x.teams.join('+'), x.dept, x.name, STATUS_LABEL(x.s), x.requestDate, x.live, x.lead ?? '',
+      x.no, x.title, x.kind === 'quick' ? '간단' : '프로젝트', x.teams.join('+'), x.name, x.dept, STATUS_LABEL(x.st || x.s), x.requestDate, x.live, x.lead ?? '',
       x.start ? dayOf(x.start.at) : '', x.start ? dl(x.start.left) : '', x.first ? dayOf(x.first.at) : '', x.first ? dl(x.first.left) : '', x.first?.days ?? '',
       x.revs.length, lastRev(x) ? dayOf(lastRev(x).at) : '', lastRev(x) ? dl(lastRev(x).left) : '', x.infos.length,
       x.done ? dayOf(x.done.at) : '', x.done ? dl(x.done.left) : '', x.confirmedAt ? dayOf(x.confirmedAt) : '', x.turns.staff, x.turns.req,
@@ -182,7 +182,7 @@ export default function ReportView({ onOpen }) {
     <div className="rp">
       <div className="arch-intro rp-intro">
         <h2>리포트</h2>
-        <p>요청 · 작업 시작 · 완성본 · 수정 요청 · 확인이 언제 있었는지 날짜로 모았어요. <b>D-N</b> = 그날 기준 라이브(희망일)까지 남은 영업일, 기간은 모두 영업일(주말 뺌)이에요. 담당 팀 · 임원 계정만 보여요.</p>
+        <p className="hint-long">{'요청부터 확인까지, 언제 무엇을 했는지 날짜로 모았어요.\n'}<b>D-N</b>{'은 그날 기준으로 라이브까지 남은 영업일이에요. 기간은 모두 주말을 뺀 영업일이에요.\n담당 팀과 임원 계정에서만 보여요.'}</p>
       </div>
 
       {/* 필터 — 한 줄 */}
@@ -232,7 +232,7 @@ export default function ReportView({ onOpen }) {
                 <span><i style={{ background: C_REQ }} />요청자 확인 · 회신</span>
               </div>
             </div>
-            <p className="rp-note">접수 · 수정 요청부터 완성본 · 완료 보고 · 수정 반영까지는 <b>담당 팀 작업</b>, 그 뒤 요청자가 수정 요청이나 확인 완료를 남길 때까지는 <b>요청자 확인 · 회신</b>으로 셌어요.</p>
+            <p className="rp-note hint-long"><b>담당 팀 작업</b>{' = 요청이나 수정 요청을 받고, 완성본을 보낼 때까지\n'}<b>요청자 확인 · 회신</b>{' = 완성본을 받고, 확인하거나 수정 요청을 남길 때까지'}</p>
             <div className="rp-bars">
               {byDept.map((g) => (
                 <div className="rp-bar" key={g.label} {...tipProps([{ t: `${g.label} · ${g.n}건`, b: true }, { c: C_STAFF, t: `담당 팀 작업 ${one(g.staff)}영업일` }, { c: C_REQ, t: `요청자 확인 · 회신 ${one(g.req)}영업일` }])}>
@@ -298,7 +298,7 @@ export default function ReportView({ onOpen }) {
                 {st.wait.sort((a, b) => (b.wait.days || 0) - (a.wait.days || 0)).map((x) => (
                   <li key={x.id}>
                     <button type="button" className="linkbtn" onClick={() => onOpen(x.id)}>{x.title}</button>
-                    <span>{x.dept} {x.name}</span>
+                    <span><b>{x.name}</b> {x.dept}</span>
                     <span>{x.wait.what}</span>
                     <span className="mono">{x.wait.since ? `${md(x.wait.since)} 보냄 · ${x.wait.days}영업일째` : ''}</span>
                   </li>
@@ -331,7 +331,7 @@ export default function ReportView({ onOpen }) {
                           <td>
                             <button type="button" className="rp-tt" aria-expanded={on} onClick={() => setOpenRow(on ? '' : x.id)}>
                               <b>{x.title}</b>
-                              <small>{[x.no, x.kind === 'quick' ? '간단' : x.type, x.teams.join(' + '), STATUS_LABEL(x.s)].filter(Boolean).join(' · ')}</small>
+                              <small>{[x.no, x.kind === 'quick' ? '간단' : x.type, x.teams.join(' + '), STATUS_LABEL(x.st || x.s)].filter(Boolean).join(' · ')}</small>
                             </button>
                           </td>
                           <td><b>{x.name}</b><small>{x.dept}</small></td>
@@ -390,7 +390,7 @@ export default function ReportView({ onOpen }) {
                 </tbody>
               </table>
             </div>
-            <p className="rp-note">기획 문서 · 링크 = 프로젝트 요청서의 자료 링크 · 참고 칸에 피그마 · Claude · PPT · 문서(txt · 워드 · PDF · 구글 문서 · 노션) 주소나 파일이 있는 요청 수 / 프로젝트 요청 수.</p>
+            <p className="rp-note">기획 문서 · 링크 = 피그마 · Claude · PPT · 문서(txt · 워드 · PDF · 구글 문서 · 노션) 주소나 파일이 있는 프로젝트 요청 수예요.</p>
           </section>
         </>
       )}
@@ -412,9 +412,10 @@ function Brief({ b }) {
 
 /* 요청 하나의 날짜별 기록 */
 function Timeline({ x, onOpen }) {
-  const ev = [{ at: x.createdAt, k: 'in', label: '요청 접수', by: `${x.dept} ${x.name}`, left: x.lead }];
+  const ev = [{ at: x.createdAt, k: 'in', label: '요청 접수', by: `${x.name} · ${x.dept}`, left: x.lead }];
+  if (x.ack && x.ack.at !== x.start?.at) ev.push({ at: x.ack.at, k: 'start', label: '담당 팀 확인', by: x.ack.by, left: x.ack.left });
   for (const l of x.lives) ev.push({ at: l.at, k: 'live', label: `라이브 날짜 ${md(l.from)} → ${md(l.to)}`, by: l.by });
-  if (x.start) ev.push({ at: x.start.at, k: 'start', label: '작업 시작 (진행중)', by: x.start.by, left: x.start.left });
+  if (x.start) ev.push({ at: x.start.at, k: 'start', label: '작업 시작', by: x.start.by, left: x.start.left });
   for (const r of x.rounds) ev.push({ at: r.at, k: 'round', label: `${r.round}차 완성본`, left: r.left });
   for (const r of x.reports) ev.push({ at: r.at, k: 'round', label: '완료 보고 (고친 곳)', by: r.by, left: r.left });
   for (const p of x.revs) ev.push({ at: p.at, k: 'rev', label: `수정 요청 #${p.n}${p.again ? ' · 재수정' : ''}${p.marks ? ` · 표시 ${p.marks}곳` : ''} — 지금 ${revLabel(p.rs)}`, by: p.by, left: p.left });

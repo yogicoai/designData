@@ -6,7 +6,7 @@ import { cleanPeople, saveUsers, rosterOf } from '@/lib/server/users';
    새 줄은 임시 비밀번호로 만들어지고, 빠진 사람은 지워짐 */
 export const PUT = handle(async (req) => {
   const session = await getSession();
-  if (!session.isAdmin) return fail('forbidden', '담당 팀(디자인·VMD·개발) 계정만 계정을 관리할 수 있어요.', 403);
+  if (!session.isAdmin) return fail('forbidden', '담당 팀(디자인 · VMD · 개발) 계정만 계정을 관리할 수 있어요.', 403);
   const { people } = await req.json().catch(() => ({}));
   const c = cleanPeople(people);
   if (c.error) return fail('invalid', c.error);

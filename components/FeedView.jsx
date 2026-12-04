@@ -1,17 +1,19 @@
 'use client';
-/* 피드 (2026-12-02, 사용자: "사람들이 Flow 에 익숙해서 레이아웃이 Flow 처럼 나와야 반응이 있다")
-   Flow 프로젝트 화면의 짜임새를 따름 — 가운데: [업무 요청하기] 큰 버튼(12-02 사용자: 작성 칸 대신 버튼 하나 → 팝업) · 상단 고정 안내 · 요청 카드(게시물) 피드,
-   카드를 누르면 가운데 팝업으로 상세. 요기보 색·글꼴(B+)은 그대로. 오른쪽 참여자 목록은 뺌(12-02 사용자: "채팅하는 게 아니라 필요 없음") */
-import { useMemo, useState } from 'react';
+/* 피드 — 첫 화면 (2026-12-02 Flow 처럼 · 2026-12-04 피드백으로 간단하게)
+   요청이 지금 어디까지 왔는지만 보임: [전체 | 내 요청] · 보기 · 팀 → 카드(요청자 · 제목 · 일정 · 진행 5칸).
+   [업무 요청하기]는 어느 화면에서나 보이게 탭 줄로 옮기고, 사용 방법은 '?' 창(GuideModal)으로 옮김. 댓글은 접어 두고 누르면 펼침.
+   완료된 카드는 연초록(12-02 사용자) */
+import { useEffect, useMemo, useState } from 'react';
 import { Icon, Chip } from './ui';
-import { teamColor, TEAMS, LEAD, TEAM_MAP } from '@/lib/shared/constants';
-import { parse, fmt, fmtKst, bizBetween } from '@/lib/shared/dates';
-import { isDropped, isOpenStatus, chList } from '@/lib/shared/model';
+import { ReqTags } from './RequestRow';
+import { teamColor, TEAMS, TEAM_MAP } from '@/lib/shared/constants';
+import { parse, fmt, fmtKst } from '@/lib/shared/dates';
+import { isDropped, isOpenStatus } from '@/lib/shared/model';
 import { formOf } from '@/lib/shared/forms';
 import { catLabel, isRevCat } from '@/lib/shared/posts';
 import { api } from '@/lib/client/api';
+import { store } from '@/lib/client/store';
 import { progressOf } from '@/lib/shared/revs';
-import GuideCard from './GuideCard';
 
 /* 피드는 최근 활동 기준 2달씩 (12-02 사용자: "처음엔 2달치, 그 전 것은 더보기") */
 const WINDOW = 2;
@@ -42,7 +44,7 @@ export function DateBadge({ date, color }) {
   );
 }
 
-/* 요청 전체 진행 단계 막대 (12-02): 접수 → 담당 확인 → 작업 중 → 시안 공유 → 수정 반영 → 최종 확인 → 완료 + 지금 한 줄 · 진행 상황 · 진행률 */
+/* 요청 전체 진행 5칸 (12-04): 요청 → 예정 → 진행 → 검토 → 완료 + 지금 한 줄 · 진행률 — 상태 이름표와 같은 이름 */
 /* noNow = 상세 팝업처럼 '지금 할 일' 상자가 따로 있으면 단계 이름 한 줄은 빼고 담당 팀이 적은 '지금 하는 일'만 */
 export function ProgressBar({ r, rv, s, compact, noNow }) {
   const pg = progressOf(r, rv || {}, s);
@@ -55,7 +57,7 @@ export function ProgressBar({ r, rv, s, compact, noNow }) {
   return (
     <div className={'pg' + (compact ? ' compact' : '') + (stop ? ' stop' : '')}>
       <ol className="pg-steps" aria-label="진행 단계">
-        {pg.steps.map((x) => <li key={x.k} className={x.state}><span className="pg-dot" /><span className="pg-l">{x.label}</span></li>)}
+        {pg.steps.map((x) => <li key={x.k} className={x.state} aria-current={x.state === 'now' ? 'step' : undefined}><span className="pg-dot" /><span className="pg-l">{x.label}</span></li>)}
       </ol>
       {(!noNow || ((showNote || showPct) && !stop)) && (
         <div className="pg-now">
@@ -68,23 +70,22 @@ export function ProgressBar({ r, rv, s, compact, noNow }) {
   );
 }
 
-/* 사람 색: 담당 팀이면 팀 색, 아니면 부서마다 다른 차분한 색 */
-const DEPT_COLOR = { 마케팅디자인: '#3FA6D3', 온라인고객지원팀: '#7C6BD6', 영업: '#E0893E', 경영지원: '#4E9F8B', 임원: '#C0577A' };
+/* 사람 색: 담당 팀이면 팀 색, 아니면 부서마다 다른 차분한 색 (12-04: 주황 · 분홍 뺌) */
+const DEPT_COLOR = { 마케팅디자인: '#3FA6D3', 온라인고객지원팀: '#3D8FA6', 영업: '#8A7A5C', 경영지원: '#4E9F8B', 임원: '#5F6B7A' };
 export const personColor = (p) => (p?.staff && p.staff !== '전체' ? teamColor(p.staff) : DEPT_COLOR[p?.team] || '#8B95A1');
 
-function FeedCard({ x, rosterByName, onOpen, me, toast, onChanged }) {
-  const { r, rv, s, live, start, who, team, teams = [] } = x;
+function FeedCard({ x, owner, onOpen, me, toast, onChanged }) {
+  const { r, rv, s, st, live, start, who, team, teams = [] } = x;
   const canRev = (r.mine || me.isAdmin) && !['cancel', 'withdrawn'].includes(s);
+  const [talk, setTalk] = useState(false);
   const [kind, setKind] = useState('talk');
-  const cfg = formOf(r.team);
-  const owner = rosterByName.get(r.name);
-  const lead = bizBetween(r.requestDate, r.live);
-  const assignee = [...rosterByName.values()].find((p) => p.name === who);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const cfg = formOf(r.team);
   const thumbs = r.results?.thumbs || [];
   const more = Math.max(0, (r.results?.images || 0) - thumbs.length);
   const last = r.chat?.last;
+  const co = teams.slice(1).map((t) => TEAM_MAP[t]?.person).filter(Boolean);
 
   async function send(e) {
     e.preventDefault();
@@ -104,28 +105,35 @@ function FeedCard({ x, rosterByName, onOpen, me, toast, onChanged }) {
     <li className={'fc' + (s === 'done' ? ' fc-fin' : '')}>
       <button type="button" className="fc-open" onClick={() => onOpen(r.id)}>
         <div className="fc-head">
-          <Avatar name={r.name} color={personColor(owner)} size={46} />
+          <Avatar name={r.name} color={personColor(owner)} size={40} />
           <div className="fc-who">
-            <span><b>{r.name}</b> <span className="fc-at">{fmtKst(r.createdAt)}</span></span>
-            <small>{r.dept}{r.proxy ? ` · ${r.proxy.name} 대신 등록` : ''}</small>
+            <b>{r.name}{r.mine && <em className="me">나</em>}</b>
+            <small>{r.dept}{r.proxy ? ` · ${r.proxy.name} 대신 등록` : ''}{` · ${fmtKst(r.createdAt)} 요청`}</small>
           </div>
-          <Chip s={s} />
+          <span className="fc-teams">{teams.map((t) => <span key={t} className="fc-team" style={{ '--tc': teamColor(t) }}>{t}</span>)}</span>
+          <Chip s={st} />
         </div>
-        <div className="fc-title">
-          <DateBadge date={live} color={teamColor(team)} />
-          <div>
-            <h3>{r.kind === 'quick' && <span className="fc-kind">간단</span>}{r.title}</h3>
-            <p>{`${start ? fmt(start) : '—'} — ${fmt(live)} ${cfg.live.short}`}{lead != null && lead >= 0 && lead < LEAD && <span className="fc-short">{` · 작업 기간 ${lead}일`}</span>}</p>
+        <div className="fc-mid">
+          <div className="fc-title">
+            <DateBadge date={live} color={teamColor(team)} />
+            <div>
+              <h3>{r.title}</h3>
+              <p>
+                <span>{`${start ? fmt(start) : '—'} → ${fmt(live)} ${cfg.live.short}`}</span>
+                <span className="fc-charge">{who ? `담당 ${who}${co.length ? ` · 함께 ${co.join(', ')}` : ''}` : '담당 배정 전'}</span>
+                <ReqTags x={x} brief />
+              </p>
+            </div>
           </div>
+          <ProgressBar r={r} rv={rv} s={s} compact />
         </div>
-        <ProgressBar r={r} rv={rv} s={s} compact />
-        <div className="fc-props">
-          <div><Icon name="user" size={18} />{who ? <><Avatar name={who} color={personColor(assignee) || teamColor(team)} size={24} /><span>{who}</span></> : <span className="dim">담당 배정 전</span>}{teams.map((t) => <span key={t} className="fc-team" style={{ '--tc': teamColor(t) }}>{t}</span>)}{teams.length > 1 && <span className="fc-co">{`협업 · 함께 ${teams.slice(1).map((t) => TEAM_MAP[t]?.person).join(', ')}`}</span>}</div>
-          <div><Icon name="layers" size={18} /><span>{[r.type, chList(r).join(', ')].filter(Boolean).join(' · ')}</span></div>
-          {r.results?.round > 0 && <div><Icon name="image" size={18} /><span>{`${r.results.round}차 완성본 · 파일 ${r.results.count}개`}</span></div>}
-        </div>
-        {thumbs.length > 0 && (
-          <div className="fc-thumbs" aria-label={`${r.results.round}차 완성본 미리보기`}>
+      </button>
+      <div className="fc-foot">
+        <button type="button" className="fc-talk-btn" aria-expanded={talk} onClick={() => setTalk((v) => !v)}><Icon name="chat" size={16} />{`댓글 ${r.chat?.n || 0}`}</button>
+        {r.fb?.count > 0 && <span className="rev"><Icon name="redo" size={15} />{`수정 요청 ${r.fb.count}${r.revs?.total ? ` · 반영 ${(r.revs.done || 0) + (r.revs.ok || 0)}/${r.revs.total}` : ''}`}</span>}
+        {r.results?.round > 0 && (
+          <button type="button" className="fc-thumbs" title={`${r.results.round}차 완성본 · 파일 ${r.results.count}개`} aria-label={`${r.results.round}차 완성본 보기`} onClick={() => onOpen(r.id)}>
+            <span className="fc-round">{`${r.results.round}차 완성본`}</span>
             {thumbs.map((p, i) => (
               <span key={p} className="fc-th">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -133,57 +141,59 @@ function FeedCard({ x, rosterByName, onOpen, me, toast, onChanged }) {
                 {i === thumbs.length - 1 && more > 0 && <span className="fc-more">{`+${more}`}</span>}
               </span>
             ))}
-          </div>
-        )}
-        <div className="fc-foot">
-          <span><Icon name="chat" size={15} />{`댓글 ${r.chat?.n || 0}`}</span>
-          {r.fb?.count > 0 && <span className="rev">{`수정 요청 ${r.fb.count}${r.revs?.total ? ` · 반영 ${(r.revs.done || 0) + (r.revs.ok || 0)}/${r.revs.total}` : ''}`}</span>}
-          <span className="sp" />
-          <span className="fc-at">{`최근 ${fmtKst(r.updatedAt)}`}</span>
-        </div>
-      </button>
-      <div className="fc-talk">
-        {last && (
-          <button type="button" className="fc-last" onClick={() => onOpen(r.id)}>
-            <Avatar name={last.byName} size={32} />
-            <div>
-              <span><b>{last.byName}</b> <span className="fc-at">{fmtKst(last.at)}</span>{last.cat && <span className={'po-cat' + (isRevCat(last.cat) ? ' rev' : '')}>{catLabel(last.cat)}</span>}</span>
-              <p>{last.reply ? '↳ ' : ''}{last.text}</p>
-            </div>
           </button>
         )}
-        {(r.chat?.n || 0) > 1 && <button type="button" className="linkbtn fc-all" onClick={() => onOpen(r.id)}>{`댓글 ${r.chat.n}개 모두 보기`}</button>}
-        <form className="fc-input" onSubmit={send}>
-          <Avatar name={me.label} color={me.staff ? '#3FA6D3' : '#8B95A1'} size={32} />
-          {canRev && (
-            <select className={'fc-kind-sel' + (kind === 'fix' ? ' rev' : '')} aria-label="댓글 종류" value={kind} onChange={(e) => setKind(e.target.value)}>
-              <option value="talk">댓글</option>
-              <option value="fix">수정 요청</option>
-            </select>
-          )}
-          <input type="text" value={text} placeholder={kind === 'fix' ? '어디를 어떻게 고치면 되는지 적어 주세요 (위치 표시는 요청을 열어서)' : '댓글을 입력해 주세요'} aria-label={`${r.title}에 댓글`} onChange={(e) => setText(e.target.value)} />
-          <button type="submit" className="btn sm primary" disabled={busy || !text.trim()}>{busy ? '…' : '남기기'}</button>
-        </form>
+        <span className="sp" />
+        <span className="fc-at">{`최근 ${fmtKst(r.updatedAt || r.createdAt)}`}</span>
       </div>
+      {talk && (
+        <div className="fc-talk">
+          {last && (
+            <button type="button" className="fc-last" onClick={() => onOpen(r.id)}>
+              <Avatar name={last.byName} size={32} />
+              <div>
+                <span><b>{last.byName}</b> <span className="fc-at">{fmtKst(last.at)}</span>{last.cat && <span className={'po-cat' + (isRevCat(last.cat) ? ' rev' : '')}>{catLabel(last.cat)}</span>}</span>
+                <p>{last.reply ? '↳ ' : ''}{last.text}</p>
+              </div>
+            </button>
+          )}
+          {(r.chat?.n || 0) > 1 && <button type="button" className="linkbtn fc-all" onClick={() => onOpen(r.id)}>{`댓글 ${r.chat.n}개 모두 보기`}</button>}
+          <form className="fc-input" onSubmit={send}>
+            <Avatar name={me.label} color={me.staff ? '#3FA6D3' : '#8B95A1'} size={32} />
+            {canRev && (
+              <select className={'fc-kind-sel' + (kind === 'fix' ? ' rev' : '')} aria-label="댓글 종류" value={kind} onChange={(e) => setKind(e.target.value)}>
+                <option value="talk">댓글</option>
+                <option value="fix">수정 요청</option>
+              </select>
+            )}
+            <input type="text" value={text} placeholder={kind === 'fix' ? '어디를 어떻게 고치면 되는지 적어 주세요' : '댓글을 입력해 주세요'} aria-label={`${r.title}에 댓글`} onChange={(e) => setText(e.target.value)} />
+            <button type="submit" className="btn sm primary" disabled={busy || !text.trim()}>{busy ? '…' : '남기기'}</button>
+          </form>
+        </div>
+      )}
     </li>
   );
 }
 
-export default function FeedView({ rows, roster, me, loaded, onOpen, onCompose, onZoom, toast, onChanged }) {
-  const [filter, setFilter] = useState('open'); // open | all | mine | done
+export default function FeedView({ rows, roster, me, loaded, onOpen, onCompose, toast, onChanged }) {
+  const whoKey = `drq-feed-who:${me?.uid || ''}`;
+  const [who, setWho] = useState(() => (store.get(whoKey) === 'mine' ? 'mine' : 'all')); // 전체 | 내 요청 (이 브라우저에 기억)
+  const [filter, setFilter] = useState('open'); // open | done | all
   const [team, setTeam] = useState('');
   const [months, setMonths] = useState(WINDOW);
   const rosterByName = useMemo(() => new Map(roster.map((p) => [`${p.name} ${p.title}`, p])), [roster]);
+  useEffect(() => { store.set(whoKey, who); }, [whoKey, who]);
 
+  const nMine = rows.filter((x) => x.r.mine && isOpenStatus(x.s)).length;
   const list = useMemo(() => rows
     .filter((x) => {
+      if (who === 'mine' && !x.r.mine) return false;
       if (team && !(x.teams || [x.team]).includes(team)) return false; // 협업 요청은 두 팀 어느 쪽으로 골라도 보임
       if (filter === 'open') return !isDropped(x.s) && x.s !== 'done';
       if (filter === 'done') return x.s === 'done';
-      if (filter === 'mine') return x.r.mine;
       return true;
     })
-    .sort((a, b) => actAt(b).localeCompare(actAt(a))), [rows, filter, team]);
+    .sort((a, b) => actAt(b).localeCompare(actAt(a))), [rows, who, filter, team]);
   const cutoff = monthsAgo(months);
   const shown = list.filter((x) => actAt(x) >= cutoff);
   const older = list.length - shown.length;
@@ -193,44 +203,41 @@ export default function FeedView({ rows, roster, me, loaded, onOpen, onCompose, 
       {`이전 ${WINDOW}달 더 보기${nextN ? ` · ${nextN}건` : ''}`}<small>{`${months}달보다 오래된 요청 ${older}건`}</small>
     </button>
   );
+  const reset = (fn) => (v) => { fn(v); setMonths(WINDOW); };
 
   return (
     <div className="feed-wrap">
       <div className="feed-main">
-        <div className="req-cta-wrap">
-          <button type="button" className="req-cta" onClick={() => onCompose()}><Icon name="plus" size={20} />업무 요청하기</button>
-          <p className="req-cta-sub">간단한 일도 여기로 요청해 주세요 — 요청부터 완성본 · 수정 · 확인까지 한곳에 남아요.</p>
-        </div>
-
         <div className="feed-bar">
-          <b>상단고정 <span className="mono">1</span></b>
-          <select aria-label="보기" value={filter} onChange={(e) => { setFilter(e.target.value); setMonths(WINDOW); }}>
-            <option value="open">진행 중인 요청</option>
-            <option value="mine">내 요청</option>
-            <option value="done">완료</option>
-            <option value="all">전체 (취소·철회 포함)</option>
+          <div className="seg" role="group" aria-label="누구의 요청">
+            <button type="button" aria-pressed={who === 'all'} onClick={() => reset(setWho)('all')}>전체</button>
+            <button type="button" aria-pressed={who === 'mine'} onClick={() => reset(setWho)('mine')}>{`내 요청${nMine ? ' ' + nMine : ''}`}</button>
+          </div>
+          <select aria-label="보기" value={filter} onChange={(e) => reset(setFilter)(e.target.value)}>
+            <option value="open">끝나지 않은 요청</option>
+            <option value="done">완료된 요청</option>
+            <option value="all">모두 (취소 · 철회 포함)</option>
           </select>
           <div className="feed-teams" role="group" aria-label="팀">
-            {[['', '전체'], ...TEAMS.map((t) => [t.k, t.k])].map(([k, l]) => (
-              <button key={k || 'all'} type="button" aria-pressed={team === k} onClick={() => { setTeam(k); setMonths(WINDOW); }}>
+            {[['', '모든 팀'], ...TEAMS.map((t) => [t.k, t.k])].map(([k, l]) => (
+              <button key={k || 'all'} type="button" aria-pressed={team === k} onClick={() => reset(setTeam)(k)}>
                 {k && <i className="tdot" style={{ '--c': teamColor(k) }} />}{l}
               </button>
             ))}
           </div>
         </div>
 
-        {/* 상단고정: 사용 방법 · 따라 해 보기 (12-02 — 예전 '요청 방법 안내' 글은 그 안 '요청 규칙 자세히'로) */}
-        <GuideCard me={me} rows={rows} onOpen={onOpen} onZoom={onZoom} />
-
         {!shown.length ? (
           <div className="empty feed-empty">
-            <Icon name={rows.length ? 'search' : 'inbox'} size={28} cls="hero" />
-            <b>{!loaded ? '불러오는 중이에요' : older ? `최근 ${months}달 동안 활동한 요청이 없어요` : rows.length ? '조건에 맞는 요청이 없어요' : '아직 올라온 요청이 없어요'}</b>
-            {loaded && (older ? '아래 버튼으로 그 전 요청을 볼 수 있어요.' : rows.length ? '보기나 팀을 바꿔 보세요.' : '위 [업무 요청하기]로 첫 요청을 올려 보세요.')}
+            <Icon name={list.length || (rows.length && who === 'all') ? 'search' : 'inbox'} size={28} cls="hero" />
+            <b>{!loaded ? '불러오는 중이에요' : older ? `최근 ${months}달 동안 움직인 요청이 없어요` : who === 'mine' && !rows.some((x) => x.r.mine) ? '아직 내가 올린 요청이 없어요' : rows.length ? '조건에 맞는 요청이 없어요' : '아직 올라온 요청이 없어요'}</b>
+            {loaded && (older ? '아래 버튼으로 그 전 요청을 볼 수 있어요.' : rows.length && (who === 'all' || rows.some((x) => x.r.mine)) ? '보기나 팀을 바꿔 보세요.' : (
+              <div className="empty-act"><button type="button" className="btn primary" onClick={() => onCompose()}><Icon name="plus" size={18} />업무 요청하기</button></div>
+            ))}
           </div>
         ) : (
           <ol className="feed">
-            {shown.map((x) => <FeedCard key={x.r.id} x={x} rosterByName={rosterByName} onOpen={onOpen} me={me} toast={toast} onChanged={onChanged} />)}
+            {shown.map((x) => <FeedCard key={x.r.id} x={x} owner={rosterByName.get(x.r.name)} onOpen={onOpen} me={me} toast={toast} onChanged={onChanged} />)}
           </ol>
         )}
         {moreBtn}

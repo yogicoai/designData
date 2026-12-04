@@ -19,6 +19,7 @@ export default function TeamPicker({ id, value, onChange, roster, toast }) {
           <button key={t.k} type="button" role="checkbox" aria-checked={i >= 0} style={{ '--tc': t.color }} onClick={() => toggle(t.k)}>
             <b>{t.k}{i >= 0 && value.length > 1 && <em className="q-role">{i === 0 ? '주 담당' : '함께'}</em>}</b>
             <small>{`${t.person}${p ? ' ' + p.title : ''}`}</small>
+            <small className="q-what">{t.what}</small>
           </button>
         );
       })}

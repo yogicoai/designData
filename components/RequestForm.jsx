@@ -1,27 +1,65 @@
 'use client';
-/* 요청서 작성 · 수정 — STEP 0(팀) + STEP 1~5. 항목은 팀별 양식(lib/shared/forms.js)을 따른다 */
+/* 프로젝트 요청서 작성 · 수정 — 한 단계씩 넘기며 쓰기 (2026-12-04 피드백: "어렵게 느끼지 않게 step by step 으로")
+   팀 → 기본 정보 → 기획 → 산출물(개발은 없음) → 일정 → 자료 → 확인. 항목은 팀별 양식(lib/shared/forms.js)을 따른다.
+   단계는 모두 그려 두고 하나만 보임 — 쓰던 내용 · 편집기가 그대로 남음. [다음]은 그 단계에서 빠진 칸만 알려 줌.
+   고치기는 단계를 골라 다니며 [수정 저장] (확인 단계 없음) */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import RichEditor from './RichEditor';
-import QuickForm from './QuickForm';
-import { Icon, RefImg, copyText } from './ui';
+import { Icon, RefImg } from './ui';
 import { api, deleteFile } from '@/lib/client/api';
 import { store, DRAFT_KEY } from '@/lib/client/store';
-import { DEPTS, LEAD, MAX_IMG, fileIdsIn, teamsOf } from '@/lib/shared/constants';
+import { DEPTS, LEAD, MAX_IMG, TEAM_MAP, fileIdsIn, teamsOf } from '@/lib/shared/constants';
 import { MAX_FILES } from '@/lib/shared/files';
 import { useAttach, attachOf, droppedFiles, busyText, FileRows } from './Attach';
 import TeamPicker from './TeamPicker';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
 import { formOf } from '@/lib/shared/forms';
 import { josa } from '@/lib/shared/josa';
-import { bizDays, todayStr, pad } from '@/lib/shared/dates';
-import { shareText, requestUrl } from '@/lib/shared/model';
+import { bizDays, todayStr, fmt, pad } from '@/lib/shared/dates';
 
 const EMPTY = { team: '', teams: [], place: '', dept: '', name: '', etc: false, title: '', type: '', channels: [], channelEtc: '', goal: '', target: '', copy: '', draft: '', live: '', urgent: '', meet: false, files: '', ref: '' };
 const TEXT_KEYS = ['place', 'title', 'channelEtc', 'goal', 'target', 'copy', 'draft', 'live', 'urgent', 'files', 'ref'];
-const ERR_ORDER = ['f-team', 'f-dept', 'f-name', 'f-title', 'f-type', 'f-place', 'f-channel-etc', 'f-goal', 'f-plan', 'items', 'f-draft', 'f-live', 'f-urgent'];
 const personLabel = (p) => `${p.name} ${p.title}`;
 let keySeq = 0;
 const nextKey = () => 'k' + ++keySeq;
+
+/* 빠진 칸 → 그 칸이 있는 단계 (순서 = 먼저 알려 줄 순서) */
+const STEP_OF = { 'f-team': 'team', 'f-dept': 'base', 'f-name': 'base', 'f-title': 'base', 'f-type': 'base', 'f-place': 'base', 'f-channel-etc': 'base', 'f-goal': 'plan', 'f-plan': 'plan', items: 'items', 'f-draft': 'date', 'f-live': 'date', 'f-urgent': 'date' };
+const ERR_ORDER = Object.keys(STEP_OF);
+
+const stepsOf = (cfg, editing) => [
+  { k: 'team', label: '팀', title: '어느 팀에 요청할까요?', hint: '두 팀이 같이 해야 하면 두 팀을 골라 주세요.\n먼저 고른 팀이 주 담당이고, 그 팀 양식으로 적어요.' },
+  { k: 'base', label: '기본 정보', title: '어떤 작업인가요?', hint: cfg.intro },
+  { k: 'plan', label: '기획', title: cfg.step2.title, hint: cfg.step2.sub },
+  ...(cfg.step3 ? [{ k: 'items', label: cfg.items.label, title: cfg.step3.title, hint: cfg.step3.sub }] : []),
+  { k: 'date', label: '일정', title: '언제까지 필요한가요?', hint: cfg.step4.sub },
+  { k: 'ref', label: '자료', title: '참고할 자료가 있나요?', hint: `${cfg.step5.sub}\n없으면 그냥 넘어가도 돼요.` },
+  ...(editing ? [] : [{ k: 'check', label: '확인', title: '이대로 보낼까요?', hint: '고칠 곳이 있으면 [고치기]를 눌러 주세요.' }]),
+];
+
+/* 빠지거나 잘못된 칸 { 칸 id: 안내 } */
+function problems({ f, items, hasPlan, cfg, showEtc, orig }) {
+  const t = (k) => String(f[k] || '').trim();
+  const bad = {};
+  if (!teamsOf(f).length) bad['f-team'] = '요청할 팀을 골라 주세요.';
+  if (!f.dept) bad['f-dept'] = '부서를 골라 주세요.';
+  if (!t('name')) bad['f-name'] = showEtc ? '이름과 직급을 적어 주세요.' : '요청자를 골라 주세요.';
+  if (!t('title')) bad['f-title'] = '프로젝트 이름을 적어 주세요.';
+  if (!f.type) bad['f-type'] = '요청 유형을 하나 골라 주세요.';
+  if (cfg.place && !t('place')) bad['f-place'] = `${josa(cfg.place.label, '을')} 적어 주세요.`;
+  if (cfg.chips && f.channels.includes('기타') && !t('channelEtc')) bad['f-channel-etc'] = `기타 ${cfg.chips.label} 이름을 적어 주세요.`;
+  if (!t('goal')) bad['f-goal'] = `${josa(cfg.goal.label, '을')} 적어 주세요.`;
+  if (!hasPlan) bad['f-plan'] = `${josa(cfg.plan.label, '을')} 적어 주세요.`;
+  if (cfg.step3 && !items.length) bad.items = `${josa(cfg.items.label, '을')} 하나 이상 넣어 주세요.`;
+  else if (cfg.step3 && items.some((x) => !x.kind)) bad.items = '종류를 고르지 않은 줄이 있어요.';
+  const moved = !orig || f.live !== orig.live; // 날짜를 그대로 둔 수정은 지난 날짜여도 됨
+  if (!f.live) bad['f-live'] = `${josa(cfg.live.label, '을')} 골라 주세요.`;
+  else if (moved && f.live < todayStr()) bad['f-live'] = '오늘 이후 날짜를 골라 주세요.';
+  if (f.draft && f.live && f.draft > f.live) bad['f-draft'] = `${josa(cfg.draft.label, '은')} ${cfg.live.short} 날짜보다 앞이어야 해요.`;
+  const bn = bizDays(f.live);
+  if (moved && bn != null && bn >= 0 && bn < LEAD && !t('urgent')) bad['f-urgent'] = '촉박한 이유를 적어 주세요.';
+  return bad;
+}
 
 /* 요청자 칸 = 로그인한 본인 (2026-12-01). 담당 팀은 다른 사람으로 바꿔 '대신 등록'할 수 있어서, 이미 고른 사람이 있으면 그대로 둠 */
 function withMe(f, me) {
@@ -44,23 +82,24 @@ function fromData(d) {
   return f;
 }
 
-const MODE_KEY = 'drq-mode'; // 간단 요청 / 프로젝트 요청 — 마지막에 쓴 쪽으로 열림
-
-export default function RequestForm({ active, forceMode, me, roster, editing, onCancelEdit, onEditSaved, onSubmitted, toast, setBanner, onZoom, go, home }) {
-  const [mode, setMode] = useState(() => store.get(MODE_KEY) || 'quick');
+export default function RequestForm({ active, me, roster, editing, seed, onBack, onHas, onCancelEdit, onEditSaved, onSent, toast, onZoom }) {
   const [f, setF] = useState(EMPTY);
   const [items, setItems] = useState([]);
   const at = useAttach({ role: 'ref', toast }); // 첨부 = 이미지(썸네일 · 위치 표시) + 그 밖의 파일(줄)
   const refImgs = at.imgs;
+  const [hasPlan, setHasPlan] = useState(false); // 기획안에 글이 있는지 (편집기는 state 밖이라 따로 셈)
+  const [step, setStep] = useState(0);
+  const [seen, setSeen] = useState(0); // 지금까지 가 본 단계 — 여기까지만 눌러서 건너뛸 수 있음
+  const [dir, setDir] = useState(''); // 화면이 넘어가는 방향 '' | 'back'
   const [errs, setErrs] = useState({});
+  const [msg, setMsg] = useState(''); // 보내지 못한 까닭
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(null); // { no, request }
   const edRef = useRef(null);
   const ready = useRef(false);
   /* 지금 칸에 들어 있는 내용이 누구 것인지: undefined=아직 안 채움, null=새 요청서, 'r..'=그 요청 수정 중.
      수정 저장 직후 editing 이 null 로 바뀌는 순간에도 수정 내용이 새 요청 임시저장을 덮지 않게 한다. */
   const formFor = useRef(undefined);
-  const formRef = useRef(null);
+  const bodyRef = useRef(null);
   const fileRef = useRef(null);
   const [over, setOver] = useState(false);
   const [marks, setMarks] = useState([]); // 첨부 이미지 위 '이 부분' 표시 (12-02)
@@ -73,6 +112,15 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
   const inList = deptList.some((p) => personLabel(p) === f.name);
   const showEtc = !!f.dept && (f.etc || (!!f.name && !inList));
   const nameSelVal = showEtc ? '__etc' : inList ? f.name : '';
+
+  const steps = stepsOf(cfg, !!editing);
+  const cur = steps[Math.min(step, steps.length - 1)];
+  const last = step >= steps.length - 1;
+  const all = problems({ f, items, hasPlan, cfg, showEtc, orig: editing?.orig });
+  const badStep = (k) => Object.keys(all).some((x) => STEP_OF[x] === k);
+  const firstBad = steps.findIndex((s) => badStep(s.k));
+  const reach = firstBad < 0 ? steps.length - 1 : firstBad; // 빠진 칸 없이 채운 데까지
+  const dirty = !!(fTeams.length || f.title.trim() || f.type || f.goal.trim() || f.target.trim() || f.copy.trim() || f.live || f.draft || f.files.trim() || f.ref.trim() || items.length || refImgs.length || at.files.length || hasPlan);
 
   /* 입력값 → 저장할 요청서 본문 */
   const readForm = useCallback(() => {
@@ -87,6 +135,7 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
       marks: marks.filter((m) => refImgs.some((x) => x.id && '/api/files/' + x.id === m.src)),
       draft: f.draft, live: f.live, urgent: f.urgent.trim(), meet: f.meet, files: f.files.trim(), ref: f.ref.trim(),
     };
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, [f, items, at.imgs, at.files, marks, cfg]);
 
   const saveDraft = useCallback(() => {
@@ -96,6 +145,7 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
 
   useEffect(() => { saveDraft(); }, [saveDraft]);
 
+  const planNow = () => setHasPlan(!!edRef.current?.getText());
   function fill(d) {
     setF(fromData(d));
     setItems((d.items || []).map((x) => ({ ...x, _k: nextKey() })));
@@ -105,65 +155,98 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
     if (d.planHtml) ed.setHtml(d.planHtml);
     else if (d.plan) ed.setPlain(d.plan);
     else ed.clear();
+    planNow();
   }
   function clearAll() {
-    setF(EMPTY); setItems([]); at.clear(); setMarks([]); setErrs({});
+    setF(EMPTY); setItems([]); at.clear(); setMarks([]); setErrs({}); setMsg('');
     edRef.current?.clear();
+    setHasPlan(false);
   }
 
   /* 처음 열 때 · 수정 시작/끝날 때 */
   useEffect(() => {
     ready.current = false;
+    clearAll();
     if (editing) {
-      setDone(null);
-      clearAll();
       fill(editing.orig);
       formFor.current = editing.id;
-      window.scrollTo(0, 0);
+      setStep(1); // 팀은 잘 안 바뀌니 기본 정보부터
+      setSeen(99); // 고치기는 모든 단계를 바로 골라 다님
     } else {
-      clearAll();
       const s = store.get(DRAFT_KEY);
       if (s) { fill(s); setF(withMe(fromData(s), me)); } else setF(withMe(EMPTY, me));
       formFor.current = null;
+      setStep(0);
+      setSeen(0);
     }
     const t = setTimeout(() => { ready.current = true; }, 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing?.id]);
 
-  /* 피드 작성 칸의 [간단 요청] [프로젝트 요청] 으로 열면 그 쪽으로 */
-  useEffect(() => { if (forceMode?.mode && !editing) { setMode(forceMode.mode); store.set(MODE_KEY, forceMode.mode); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [forceMode?.n]);
-  /* 고치는 요청이 간단 요청이면 간단 요청 화면으로 */
-  useEffect(() => { if (editing) setMode(editing.orig.kind === 'quick' ? 'quick' : 'project'); }, [editing]);
-  const pickMode = (m) => { setMode(m); store.set(MODE_KEY, m); setBanner(''); };
-  /* 간단 요청에서 'AI: 프로젝트 요청이 더 맞아요' → 프로젝트 요청서로 옮겨 쓰기 */
-  function toProject({ teams, title, text }) {
-    pickMode('project');
-    if (teams?.length) changeTeams(teams);
-    if (title) setF((cur) => ({ ...cur, title: cur.title || title }));
+  /* 고르는 화면에서 들어올 때 — 쓰던 내용이 있으면 아직 안 채운 단계부터 */
+  useEffect(() => {
+    if (active) { setMsg(''); setErrs({}); }
+    if (active && !editing) { setDir(''); setStep(dirty ? reach : 0); setSeen((v) => (dirty ? Math.max(v, reach) : 0)); }
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [active]);
+
+  /* 간단 요청에서 옮겨 온 내용 */
+  useEffect(() => {
+    if (!seed) return;
+    if (seed.teams?.length) changeTeams(seed.teams);
+    if (seed.title) setF((c) => ({ ...c, title: c.title || seed.title }));
     const ed = edRef.current;
-    if (text && ed && !ed.getText().trim()) ed.setPlain(text);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (seed.text && ed && !ed.getText()) { ed.setPlain(seed.text); planNow(); }
+    setStep(seed.teams?.length ? 1 : 0);
+    setSeen(seed.teams?.length ? 1 : 0);
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [seed?.n]);
+
+  useEffect(() => { if (!editing) onHas?.(dirty); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [dirty, editing]);
+
+  const set = (k, v) => { setF((c) => ({ ...c, [k]: v })); if (Object.keys(errs).length) setErrs({}); };
+
+  /* ---------- 단계 넘기기 ---------- */
+  function move(i, d) {
+    setDir(d || (i < step ? 'back' : ''));
+    setStep(i);
+    setSeen((v) => Math.max(v, i));
+    setMsg('');
+    setTimeout(() => {
+      bodyRef.current?.scrollTo({ top: 0 });
+      document.getElementById('wz-h-' + steps[i]?.k)?.focus({ preventScroll: true });
+    }, 0);
   }
-
-  /* 로고(첫 화면) — 접수 완료 화면에 있었으면 빈 작성 화면으로 (쓰던 임시저장은 그대로) */
-  useEffect(() => { if (home) setDone(null); }, [home]);
-
-  const set = (k, v) => { setF((cur) => ({ ...cur, [k]: v })); if (Object.keys(errs).length) setErrs({}); };
+  function showErr(bad) {
+    setErrs(bad);
+    const k = ERR_ORDER.find((x) => bad[x]);
+    setTimeout(() => { const el = document.getElementById(k); el?.scrollIntoView({ block: 'center' }); el?.focus?.({ preventScroll: true }); }, 30);
+  }
+  function next() {
+    const bad = Object.fromEntries(Object.entries(all).filter(([k]) => STEP_OF[k] === cur.k));
+    if (Object.keys(bad).length) { showErr(bad); return; }
+    setErrs({});
+    move(step + 1);
+  }
+  function prev() {
+    setErrs({});
+    if (step > 0) move(step - 1); else if (!editing) onBack();
+  }
 
   /* 팀을 바꾸면(주 팀 = 먼저 고른 팀) 그 팀 양식으로 — 새 팀에 없는 유형·채널은 비우고, 산출물은 종류만 다시 고르게 */
   function changeTeams(teams) {
     const team = teams[0] || '';
-    const next = formOf(team);
-    setF((cur) => ({
-      ...cur, team, teams,
-      type: next.types.includes(cur.type) ? cur.type : '',
-      channels: next.chips ? cur.channels.filter((x) => next.chips.options.includes(x)) : [],
+    const nx = formOf(team);
+    setF((c) => ({
+      ...c, team, teams,
+      type: nx.types.includes(c.type) ? c.type : '',
+      channels: nx.chips ? c.channels.filter((x) => nx.chips.options.includes(x)) : [],
     }));
-    const bad = next.step3 ? items.filter((x) => x.kind && !next.kmap[x.kind]) : [];
+    const bad = nx.step3 ? items.filter((x) => x.kind && !nx.kmap[x.kind]) : [];
     if (bad.length) {
-      setItems((cur) => cur.map((x) => (x.kind && !next.kmap[x.kind] ? { ...x, kind: '' } : x)));
-      toast(`팀마다 ${next.items.label} 종류가 달라요. 비워진 줄은 종류를 다시 골라 주세요.`);
+      setItems((c) => c.map((x) => (x.kind && !nx.kmap[x.kind] ? { ...x, kind: '' } : x)));
+      toast(`팀마다 ${nx.items.label} 종류가 달라요. 비워진 줄은 종류를 다시 골라 주세요.`);
     }
     setErrs({});
   }
@@ -171,28 +254,29 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
   /* ---------- 산출물 ---------- */
   function addItem(k) {
     const key = nextKey();
-    setItems((cur) => [...cur, { _k: key, kind: k, size: cfg.kmap[k]?.size || '', qty: 1, note: '' }]);
+    setItems((c) => [...c, { _k: key, kind: k, size: cfg.kmap[k]?.size || '', qty: 1, note: '' }]);
+    setErrs({});
     setTimeout(() => document.getElementById((k ? 'it-qty-' : 'it-kind-') + key)?.focus(), 0);
   }
-  const setItem = (key, patch) => setItems((cur) => cur.map((x) => (x._k === key ? { ...x, ...patch } : x)));
+  const setItem = (key, patch) => setItems((c) => c.map((x) => (x._k === key ? { ...x, ...patch } : x)));
   const total = items.reduce((s, x) => s + (Number(x.qty) || 0), 0);
 
   /* ---------- 첨부 ---------- */
   function removeImg(x) {
     at.removeImg(x, !editing);
-    if (x.id) setMarks((cur) => cur.filter((m) => m.src !== '/api/files/' + x.id));
+    if (x.id) setMarks((c) => c.filter((m) => m.src !== '/api/files/' + x.id));
   }
 
-  /* 화면 캡처 붙여 넣기 (편집기 밖) */
+  /* 화면 캡처 붙여 넣기 (편집기 밖) — 어느 단계에서 붙여도 '자료'에 들어감 */
   useEffect(() => {
-    if (!active || done || mode === 'quick') return;
+    if (!active || marking) return;
     const onPaste = (e) => {
       if (e.defaultPrevented) return;
       const files = [...(e.clipboardData?.files || [])];
       if (!files.length) return;
       e.preventDefault();
       at.add(files);
-      document.getElementById('drop')?.scrollIntoView({ block: 'center' });
+      if (cur.k !== 'ref') toast('붙인 파일은 ‘자료’ 단계에 넣었어요.');
     };
     document.addEventListener('paste', onPaste);
     return () => document.removeEventListener('paste', onPaste);
@@ -203,48 +287,30 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
   const tight = n != null && n < LEAD;
   const L = cfg.live.short;
   const leadText = n == null
-    ? `${L} 날짜를 고르면 남은 영업일을 알려드려요. 기본 소요 기간은 영업일 기준 ${LEAD}일입니다.`
-    : n < 0 ? `${L} 날짜가 이미 지났습니다. 날짜를 다시 확인해 주세요.`
-    : tight ? `${L}까지 영업일 ${n}일 남았습니다. 기본 소요 기간(${LEAD}일)보다 짧아 일정 조율이 필요할 수 있어요. 촉박한 이유를 적어 주세요.`
-    : `${L}까지 영업일 ${n}일 남았습니다. 기본 소요 기간(${LEAD}일) 안에 들어와요.`;
+    ? `${L} 날짜를 고르면 남은 영업일을 알려 드려요.\n기본 작업 기간은 영업일 ${LEAD}일이에요.`
+    : n < 0 ? `${L} 날짜가 이미 지났어요.\n날짜를 다시 확인해 주세요.`
+    : tight ? `${L}까지 영업일 ${n}일 남았어요.\n기본 작업 기간(${LEAD}일)보다 짧아서 일정을 조율할 수 있어요.\n촉박한 이유를 적어 주세요.`
+    : `${L}까지 영업일 ${n}일 남았어요.\n기본 작업 기간(${LEAD}일)이 충분해요.`;
 
-  /* ---------- 제출 ---------- */
-  async function onSubmit(e) {
-    e.preventDefault();
-    const d = readForm();
-    const bad = {};
-    if (!d.team) bad['f-team'] = '요청할 팀을 골라 주세요.';
-    if (!d.dept) bad['f-dept'] = '부서를 선택해 주세요.';
-    if (!d.name) bad['f-name'] = showEtc ? '이름과 직급을 적어 주세요.' : '요청자를 선택해 주세요.';
-    if (!d.title) bad['f-title'] = '프로젝트명을 적어 주세요.';
-    if (!d.type) bad['f-type'] = '요청 유형을 하나 골라 주세요.';
-    if (cfg.place && !d.place) bad['f-place'] = `${josa(cfg.place.label, '을')} 적어 주세요.`;
-    if (!d.goal) bad['f-goal'] = `${josa(cfg.goal.label, '을')} 적어 주세요.`;
-    if (!d.plan) bad['f-plan'] = `${josa(cfg.plan.label, '을')} 적어 주세요.`;
-    if (cfg.step3 && !d.items.length) bad.items = `${josa(cfg.items.label, '을')} 하나 이상 추가해 주세요.`;
-    else if (d.items.some((x) => !x.kind)) bad.items = '종류를 고르지 않은 줄이 있어요.';
-    if (d.channels.includes('기타') && !d.channelEtc) bad['f-channel-etc'] = `기타 ${cfg.chips?.label || ''} 이름을 적어 주세요.`;
-    if (!d.channels.includes('기타')) d.channelEtc = '';
-    if (at.busy || edRef.current?.busy()) { toast('파일을 올리는 중이에요. 다 올라가면 다시 눌러 주세요.'); return; }
-    d.items = d.items.filter((x) => x.kind);
-    const liveChanged = !editing || d.live !== editing.orig.live;
-    if (!d.live) bad['f-live'] = `${josa(cfg.live.label, '을')} 골라 주세요.`;
-    else if (liveChanged && d.live < todayStr()) bad['f-live'] = '오늘 이후 날짜를 골라 주세요.';
-    if (d.draft && d.live && d.draft > d.live) bad['f-draft'] = `${josa(cfg.draft.label, '은')} ${cfg.live.short} 날짜보다 앞이어야 해요.`;
-    const bn = bizDays(d.live);
-    if (liveChanged && bn != null && bn >= 0 && bn < LEAD && !d.urgent) bad['f-urgent'] = '촉박한 이유를 적어 주세요.';
-    if (Object.keys(bad).length) {
-      setErrs(bad);
-      const first = ERR_ORDER.find((k) => bad[k]);
-      setTimeout(() => { const el = document.getElementById(first); el?.scrollIntoView({ block: 'center' }); el?.focus?.(); }, 0);
+  /* ---------- 보내기 · 저장 ---------- */
+  async function send() {
+    if (Object.keys(all).length) {
+      const k = ERR_ORDER.find((x) => all[x]);
+      const i = steps.findIndex((s) => s.k === STEP_OF[k]);
+      if (i >= 0 && i !== step) move(i);
+      showErr(all);
       return;
     }
+    if (at.busy || edRef.current?.busy()) { toast('파일을 올리는 중이에요. 다 올라가면 다시 눌러 주세요.'); return; }
+    const d = readForm();
+    if (!d.channels.includes('기타')) d.channelEtc = '';
+    d.items = d.items.filter((x) => x.kind);
     setBusy(true);
-    setBanner('');
+    setMsg('');
     try {
       if (editing) {
         await api(`/api/requests/${editing.id}`, { method: 'PATCH', body: { action: 'edit', data: d } });
-        toast('저장 완료 — 바뀐 항목은 진행 기록에 남았어요.');
+        toast('저장했어요. 바뀐 항목은 진행 기록에 남았어요.');
         onEditSaved(editing.id);
       } else {
         const { request } = await api('/api/requests', { method: 'POST', body: d });
@@ -252,122 +318,124 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
         ready.current = false;
         clearAll();
         setF(withMe(EMPTY, me));
+        setStep(0);
+        setSeen(0);
         setTimeout(() => { ready.current = true; }, 0);
-        setDone({ no: request.no, request });
-        onSubmitted(request);
-        window.scrollTo(0, 0);
+        onSent(request);
       }
     } catch (err) {
-      if (err?.code === 'invalid' || err?.code === 'forbidden') setBanner(err.message);
-      else if (err?.code === 'no_db') setBanner(err.message);
-      else setBanner(editing ? '저장하지 못했어요. 잠시 후 다시 시도해 주세요. 고친 내용은 화면에 그대로 있어요.' : '제출하지 못했어요. 잠시 후 다시 시도해 주세요. 작성한 내용은 그대로 남아 있습니다.');
+      if (['invalid', 'forbidden', 'no_db'].includes(err?.code)) setMsg(err.message);
+      else setMsg(editing ? '저장하지 못했어요. 잠시 후 다시 눌러 주세요.\n고친 내용은 화면에 그대로 있어요.' : '보내지 못했어요. 잠시 후 다시 눌러 주세요.\n쓴 내용은 그대로 있어요.');
     } finally {
       setBusy(false);
     }
   }
+  const onSubmit = (e) => { e.preventDefault(); if (editing || last) send(); else next(); };
 
   function resetForm() {
-    if (editing) { onCancelEdit(); return; }
+    if (!window.confirm('쓰던 내용을 모두 지울까요?')) return;
     [...at.imgs.map((x) => x.id), ...at.files.map((x) => x.id), ...fileIdsIn(edRef.current?.getHtml())].forEach((id) => id && deleteFile(id));
     store.del(DRAFT_KEY);
     clearAll();
     setF(withMe(EMPTY, me));
+    move(0, 'back');
+    setSeen(0);
   }
 
+  const okAt = (i) => i < reach && i < Math.max(seen, step); // 다 채우고 지나온 단계
   const F = ({ id, cls = '', children }) => <div className={'f' + (cls ? ' ' + cls : '') + (errs[id] ? ' invalid' : '')}>{children}{errs[id] && <span className="err">{errs[id]}</span>}</div>;
+  /* 단계 한 화면 = 큰 질문 + 설명 + 칸 */
+  const Pane = (k, body) => {
+    const s = steps.find((x) => x.k === k);
+    return (
+      <section key={k} className={'wz-pane' + (dir === 'back' ? ' back' : '')} hidden={cur.k !== k} aria-labelledby={s ? 'wz-h-' + k : undefined}>
+        {s && <header className="wz-head"><h3 id={'wz-h-' + k} tabIndex={-1}>{s.title}</h3>{s.hint && <p className="hint-long">{s.hint}</p>}</header>}
+        {body}
+      </section>
+    );
+  };
+
+  /* 확인 단계에 보일 요약 */
+  const chs = f.channels.map((c) => (c === '기타' && f.channelEtc ? `기타(${f.channelEtc})` : c)).join(', ');
+  const planText = cur.k === 'check' ? edRef.current?.getText() || '' : '';
+  const planImgs = cur.k === 'check' ? fileIdsIn(edRef.current?.getHtml()).length : 0;
+  const proxied = me.isAdmin && f.name && f.name !== me.label;
+  const sum = cur.k !== 'check' ? [] : [
+    ['team', '팀', <><b>{fTeams.join(' + ')}</b><span>{fTeams.map((t) => TEAM_MAP[t].person).join(' · ')}</span></>],
+    ['base', '작업', <><b>{f.title}</b><span>{[f.type, cfg.place && f.place, chs].filter(Boolean).join(' · ')}</span>{proxied && <span>{`요청자 ${f.name} (${f.dept})`}</span>}</>],
+    ['plan', '기획', <><span className="clamp">{f.goal}</span><span>{[`${cfg.plan.label} ${planText.length}자`, planImgs && `본문 이미지 ${planImgs}장`, cfg.copy && f.copy.trim() && '문구 있음'].filter(Boolean).join(' · ')}</span></>],
+    ...(cfg.step3 ? [['items', cfg.items.label, <><b>{`${items.length}종 · 총 ${total}개`}</b><span>{items.map((x) => `${x.kind} ${Number(x.qty) || 1}`).join(' · ')}</span></>]] : []),
+    ['date', '일정', <><b>{`${cfg.live.short} ${fmt(f.live)}`}</b><span>{[f.draft && `${cfg.draft.short} ${fmt(f.draft)}`, n != null && n >= 0 && `영업일 ${n}일 남음`, f.meet && '미팅 희망'].filter(Boolean).join(' · ')}</span>{tight && f.urgent.trim() && <span>{`촉박한 이유: ${f.urgent.trim()}`}</span>}</>],
+    ['ref', '자료', <span>{[refImgs.length && `이미지 ${refImgs.length}장`, at.files.length && `파일 ${at.files.length}개`, marks.length && `위치 표시 ${marks.length}곳`, f.files.trim() && '링크 있음', f.ref.trim() && '설명 있음'].filter(Boolean).join(' · ') || '없음'}</span>],
+  ];
 
   return (
-    <section id="view-new" hidden={!active}>
-      {!editing && (
-        <div className="mode" role="tablist" aria-label="요청 방식">
-          <button type="button" role="tab" aria-selected={mode === 'quick'} onClick={() => pickMode('quick')}>
-            <b>간단 요청</b><small>문구 수정 · 배너 교체 · 오류 수정처럼 작은 일 — 한두 줄이면 돼요</small>
-          </button>
-          <button type="button" role="tab" aria-selected={mode === 'project'} onClick={() => pickMode('project')}>
-            <b>프로젝트 요청</b><small>기획전 · 상세페이지 · 신규 개발처럼 기획이 필요한 일</small>
-          </button>
-        </div>
-      )}
-      {mode === 'quick' && (
-        <QuickForm key={editing?.id || 'new'} active={active} me={me} roster={roster} editing={editing} onCancelEdit={onCancelEdit} onEditSaved={onEditSaved}
-          onSubmitted={onSubmitted} onToProject={toProject} toast={toast} setBanner={setBanner} onZoom={onZoom} go={go} />
-      )}
-      <div hidden={mode === 'quick'}>
-      <div className="intro">
-        <h2>{`${fTeams.length > 1 ? fTeams.join(' + ') + ' 협업' : f.team || '디자인'} 요청서${editing ? ' 수정' : ''}`}</h2>
-        <p>{cfg.intro.split('\n').map((l, i) => <span key={i}>{l}<br /></span>)}요청별 상태는 ‘요청 현황’에서 볼 수 있어요.</p>
-      </div>
-      {editing && (
-        <div className="editbar">
-          <span><b>{editing.orig.no}</b> 요청서를 수정하고 있어요. 저장하면 ‘수정됨’ 표시가 붙고, 바뀐 항목은 진행 이력에 남아요.</span>
-          <button type="button" className="btn" onClick={onCancelEdit}>수정 취소</button>
-        </div>
-      )}
-      <form ref={formRef} className="ticket" noValidate onSubmit={onSubmit} hidden={!!done}>
-        <div className="ticket-head"><span>요청번호 · 제출 시 발급</span><span>요청일 {todayStr()}</span></div>
+    <form className="wz" noValidate onSubmit={onSubmit}>
+      <ol className="wz-steps" aria-label="작성 단계">
+        {steps.map((s, i) => (
+          <li key={s.k} className={i === step ? 'now' : okAt(i) ? 'ok' : ''}>
+            <button type="button" disabled={i !== step && (i > reach || i > seen)} aria-current={i === step ? 'step' : undefined} onClick={() => { setErrs({}); move(i); }}>
+              <i>{i !== step && okAt(i) ? <Icon name="tick" size={16} /> : i + 1}</i><span>{s.label}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
 
-        <fieldset>
-          <legend><div className="sec-title"><span className="step">0</span>요청할 팀<small>디자인 · VMD · 개발 중 어디에 맡길지 (협업이면 두 팀까지)</small></div></legend>
+      <div className="wz-body" ref={bodyRef}>
+        {Pane('team', (
           <div className="fields">
-            {F({ id: 'f-team', cls: 'full', children: (<>
-              <span className="lbl">어느 팀에 요청하나요?<span className="req">*</span></span>
-              {/* 이름 버튼 (사용자 12-01: 드롭다운 대신 간단 요청처럼 '디자인 박민정 · VMD 김성경 · 개발 이승환') */}
-              <TeamPicker id="f-team" value={fTeams} onChange={changeTeams} roster={roster} toast={toast} />
-              <span className="hint">{fTeams.length > 1
-                ? `${fTeams[0]}팀이 주 담당이고 ${fTeams[1]}팀이 함께해요. 두 팀 모두에게 알림이 가고, 아래 항목은 ${fTeams[0]} 요청서 양식이에요.`
-                : '고른 팀 담당자에게 일정이 잡히고, 아래 항목도 그 팀에 맞게 바뀌어요 (개발을 고르면 개발 요청서 양식). 두 팀이 같이 해야 하면 하나 더 고르세요.'}</span>
-            </>) })}
+            {F({ id: 'f-team', cls: 'full', children: <TeamPicker id="f-team" value={fTeams} onChange={changeTeams} roster={roster} toast={toast} /> })}
+            {fTeams.length > 1 && <p className="wz-note">{`${fTeams[0]}팀이 주 담당이고, ${fTeams[1]}팀이 함께해요.\n두 팀 모두에게 알림이 가요.`}</p>}
           </div>
-        </fieldset>
+        ))}
 
-        <fieldset>
-          <legend><div className="sec-title"><span className="step">1</span>요청 기본 정보<small>누가, 어떤 작업을 요청하는지</small></div></legend>
+        {Pane('base', (
           <div className="fields">
             {!me.isAdmin ? (
               <div className="f full">
                 <span className="lbl">요청자</span>
-                <div className="who-fixed"><b>{editing ? editing.orig.name : me.label}</b><span>{editing ? editing.orig.dept : me.dept}</span><small>로그인한 계정으로 접수돼요</small></div>
+                <div className="who-fixed"><b>{editing ? editing.orig.name : me.label}</b><span>{editing ? editing.orig.dept : me.dept}</span></div>
               </div>
             ) : (<>
-            {F({ id: 'f-dept', children: (<>
-              <label htmlFor="f-dept">요청 부서<span className="req">*</span></label>
-              <select id="f-dept" value={f.dept} onChange={(e) => {
-                const dept = e.target.value;
-                setF((cur) => {
-                  const list = roster.filter((p) => p.team === dept);
-                  const keep = cur.etc || list.some((p) => personLabel(p) === cur.name) || (cur.name && !roster.some((p) => personLabel(p) === cur.name));
-                  return { ...cur, dept, name: keep ? cur.name : '', etc: keep ? cur.etc : false };
-                });
-                setErrs({});
-              }}>
-                <option value="">선택</option>
-                {DEPTS.map((d) => <option key={d} value={d}>{d}</option>)}
-              </select>
-            </>) })}
-            {F({ id: 'f-name', children: (<>
-              <label htmlFor="f-name">요청자<span className="req">*</span></label>
-              <select id="f-name" value={nameSelVal} disabled={!f.dept} onChange={(e) => {
-                const v = e.target.value;
-                if (v === '__etc') { setF((cur) => ({ ...cur, etc: true, name: inList ? '' : cur.name })); setTimeout(() => document.getElementById('f-name-etc')?.focus(), 0); }
-                else setF((cur) => ({ ...cur, etc: false, name: v }));
-                setErrs({});
-              }}>
-                <option value="">{f.dept ? '이름 선택' : '부서를 먼저 선택하세요'}</option>
-                {deptList.map((p) => <option key={personLabel(p)} value={personLabel(p)}>{personLabel(p)}</option>)}
-                {f.dept && <option value="__etc">목록에 없음 (직접 입력)</option>}
-              </select>
-              <input type="text" id="f-name-etc" placeholder="이름 직급 (예: 홍길동 대리)" hidden={!showEtc} value={showEtc ? f.name : ''} onChange={(e) => setF((cur) => ({ ...cur, etc: true, name: e.target.value }))} />
-            </>) })}
-            {!editing && f.name && f.name !== me.label && (
-              <p className="proxy-note">{`${f.name}의 요청을 대신 등록해요. 접수 기록에 ‘${me.label} 대신 등록’으로 표시되고, 상태·완성본 알림은 요청자에게 가요.`}</p>
-            )}
+              {F({ id: 'f-dept', children: (<>
+                <label htmlFor="f-dept">요청 부서<span className="req">*</span></label>
+                <select id="f-dept" value={f.dept} onChange={(e) => {
+                  const dept = e.target.value;
+                  setF((c) => {
+                    const list = roster.filter((p) => p.team === dept);
+                    const keep = c.etc || list.some((p) => personLabel(p) === c.name) || (c.name && !roster.some((p) => personLabel(p) === c.name));
+                    return { ...c, dept, name: keep ? c.name : '', etc: keep ? c.etc : false };
+                  });
+                  setErrs({});
+                }}>
+                  <option value="">선택</option>
+                  {DEPTS.map((d) => <option key={d} value={d}>{d}</option>)}
+                </select>
+              </>) })}
+              {F({ id: 'f-name', children: (<>
+                <label htmlFor="f-name">요청자<span className="req">*</span></label>
+                <select id="f-name" value={nameSelVal} disabled={!f.dept} onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === '__etc') { setF((c) => ({ ...c, etc: true, name: inList ? '' : c.name })); setTimeout(() => document.getElementById('f-name-etc')?.focus(), 0); }
+                  else setF((c) => ({ ...c, etc: false, name: v }));
+                  setErrs({});
+                }}>
+                  <option value="">{f.dept ? '이름 선택' : '부서를 먼저 골라 주세요'}</option>
+                  {deptList.map((p) => <option key={personLabel(p)} value={personLabel(p)}>{personLabel(p)}</option>)}
+                  {f.dept && <option value="__etc">목록에 없음 (직접 입력)</option>}
+                </select>
+                <input type="text" id="f-name-etc" placeholder="이름 직급 — 예) 홍길동 대리" hidden={!showEtc} value={showEtc ? f.name : ''} onChange={(e) => setF((c) => ({ ...c, etc: true, name: e.target.value }))} />
+              </>) })}
+              {!editing && proxied && (
+                <p className="proxy-note">{`${f.name}의 요청을 대신 등록해요.\n접수 기록에 ‘${me.label} 대신 등록’으로 남고, 알림은 요청자에게 가요.`}</p>
+              )}
             </>)}
             {F({ id: 'f-title', cls: 'full', children: (<>
-              <label htmlFor="f-title">프로젝트명<span className="req">*</span></label>
+              <label htmlFor="f-title">프로젝트 이름<span className="req">*</span></label>
               <input type="text" id="f-title" placeholder={cfg.titlePh} value={f.title} onChange={(e) => set('title', e.target.value)} />
             </>) })}
             {F({ id: 'f-type', cls: 'full', children: (<>
-              <span className="lbl">요청 유형<span className="req" style={{ color: 'var(--warn)' }}>*</span></span>
+              <span className="lbl">요청 유형<span className="req">*</span></span>
               <div className="chips" id="f-type" role="radiogroup" aria-label="요청 유형" tabIndex={-1}>
                 {cfg.types.map((t, i) => (
                   <label key={t}><input type="radio" name="type" value={t} id={'f-type-' + i} checked={f.type === t} onChange={() => set('type', t)} /><span>{t}</span></label>
@@ -384,7 +452,8 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
                 {cfg.chips.options.map((t, i) => (
                   <label key={t}><input type="checkbox" name="channel" value={t} id={'f-ch-' + i} checked={f.channels.includes(t)} onChange={(e) => {
                     const on = e.target.checked;
-                    setF((cur) => ({ ...cur, channels: on ? [...cur.channels, t] : cur.channels.filter((c) => c !== t) }));
+                    setF((c) => ({ ...c, channels: on ? [...c.channels, t] : c.channels.filter((x) => x !== t) }));
+                    setErrs({});
                     if (t === '기타' && on) setTimeout(() => document.getElementById('f-channel-etc')?.focus(), 0);
                   }} /><span>{t}</span></label>
                 ))}
@@ -392,10 +461,9 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
               <input type="text" id="f-channel-etc" placeholder={cfg.chips.etcPh} hidden={!f.channels.includes('기타')} value={f.channelEtc} onChange={(e) => set('channelEtc', e.target.value)} />
             </>) })}
           </div>
-        </fieldset>
+        ))}
 
-        <fieldset>
-          <legend><div className="sec-title"><span className="step">2</span>{cfg.step2.title}<small>{cfg.step2.sub}</small></div></legend>
+        {Pane('plan', (
           <div className="fields">
             {F({ id: 'f-goal', cls: 'full', children: (<>
               <label htmlFor="f-goal">{cfg.goal.label}<span className="req">*</span></label>
@@ -404,13 +472,13 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
             <div className="f full"><label htmlFor="f-target">{cfg.target.label}</label>
               <input type="text" id="f-target" placeholder={cfg.target.ph} value={f.target} onChange={(e) => set('target', e.target.value)} /></div>
             <div className={'f full' + (errs['f-plan'] ? ' invalid' : '')}>
-              <div className="f-row"><span className="lbl" id="plan-lbl">{cfg.plan.label}<span className="req" style={{ color: 'var(--warn)' }}>*</span></span>
+              <div className="f-row"><span className="lbl" id="plan-lbl">{cfg.plan.label}<span className="req">*</span></span>
                 <button type="button" className="linkbtn" onClick={() => edRef.current?.appendTemplate(cfg.plan.tpl)}>{cfg.plan.tplBtn}</button></div>
               <RichEditor
                 ref={edRef}
                 toast={toast}
                 onZoom={onZoom}
-                onChange={() => { saveDraft(); if (errs['f-plan']) setErrs({}); }}
+                onChange={() => { saveDraft(); planNow(); if (errs['f-plan']) setErrs({}); }}
                 placeholder={cfg.plan.ph}
               />
               {errs['f-plan'] && <span className="err">{errs['f-plan']}</span>}
@@ -422,20 +490,19 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
                   setTimeout(() => { const t = document.getElementById('f-copy'); t?.focus(); t?.setSelectionRange(7, 7); }, 0);
                 }}>항목 양식 넣기</button></div>
               <textarea id="f-copy" style={{ minHeight: 110 }} placeholder={cfg.copy.ph} value={f.copy} onChange={(e) => set('copy', e.target.value)} />
-              <span className="hint">{cfg.copy.hint}</span></div>}
+              <span className="hint hint-long">{cfg.copy.hint}</span></div>}
           </div>
-        </fieldset>
+        ))}
 
-        {cfg.step3 && <fieldset>
-          <legend><div className="sec-title"><span className="step">3</span>{cfg.step3.title}<small>{cfg.step3.sub}</small></div></legend>
+        {Pane('items', cfg.step3 && (
           <div className="fields">
-            <div className="f full"><span className="lbl">빠르게 추가</span>
+            <div className="f full"><span className="lbl">눌러서 추가</span>
               <div className="quick">
                 {cfg.quick.map((k) => <button key={k} type="button" onClick={() => addItem(k)}>+ {k}</button>)}
                 <button type="button" onClick={() => addItem('')}>+ 직접 입력</button>
               </div></div>
             <div className={'f full' + (errs.items ? ' invalid' : '')} id="items-field">
-              <div className="f-row"><span className="lbl">{cfg.items.label}<span className="req" style={{ color: 'var(--warn)' }}>*</span></span>
+              <div className="f-row"><span className="lbl">{cfg.items.label}<span className="req">*</span></span>
                 <span className="items-sum">{items.length ? `${items.length}종 · 총 ${total}개` : ''}</span></div>
               <div className="items" id="items" tabIndex={-1}>
                 {!items.length ? (
@@ -448,8 +515,8 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
                         <span className="idx">{pad(i + 1)}</span>
                         <select id={'it-kind-' + it._k} className="k" aria-label={`${i + 1}번 종류`} value={it.kind} onChange={(e) => {
                           const kind = e.target.value;
-                          const prev = cfg.kmap[it.kind]?.size || '';
-                          setItem(it._k, { kind, ...(!it.size || it.size === prev ? { size: cfg.kmap[kind]?.size || '' } : {}) });
+                          const was = cfg.kmap[it.kind]?.size || '';
+                          setItem(it._k, { kind, ...(!it.size || it.size === was ? { size: cfg.kmap[kind]?.size || '' } : {}) });
                           setErrs({});
                         }}>
                           <option value="">종류 선택</option>
@@ -458,45 +525,41 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
                         <input type="text" className="sz" placeholder={cfg.items.size} aria-label={`${i + 1}번 ${cfg.items.size}`} value={it.size || ''} onChange={(e) => setItem(it._k, { size: e.target.value })} />
                         <input type="number" id={'it-qty-' + it._k} className="qty" min="1" max="99" aria-label={`${i + 1}번 수량`} value={it.qty} onChange={(e) => setItem(it._k, { qty: e.target.value === '' ? '' : Math.max(1, parseInt(e.target.value) || 1) })} />
                         <input type="text" className="nt" placeholder={cfg.items.notePh} aria-label={`${i + 1}번 비고`} value={it.note || ''} onChange={(e) => setItem(it._k, { note: e.target.value })} />
-                        <button type="button" className="x" aria-label={`${i + 1}번 삭제`} onClick={() => setItems((cur) => cur.filter((x) => x._k !== it._k))}>✕</button>
+                        <button type="button" className="x" aria-label={`${i + 1}번 삭제`} onClick={() => setItems((c) => c.filter((x) => x._k !== it._k))}>✕</button>
                       </div>
                     ))}
                   </>
                 )}
               </div>
-              <span className="hint">{cfg.items.hint}</span>
+              <span className="hint hint-long">{cfg.items.hint}</span>
               {errs.items && <span className="err">{errs.items}</span>}
             </div>
           </div>
-        </fieldset>}
+        ))}
 
-        <fieldset>
-          <legend><div className="sec-title"><span className="step">{cfg.step3 ? 4 : 3}</span>일정<small>{cfg.step4.sub}</small></div></legend>
+        {Pane('date', (
           <div className="fields">
             {F({ id: 'f-draft', children: (<>
               <label htmlFor="f-draft">{cfg.draft.label}</label>
-              <input type="date" id="f-draft" value={f.draft} onChange={(e) => set('draft', e.target.value)} /><span className="hint">{cfg.draft.hint}</span>
+              <input type="date" id="f-draft" value={f.draft} onChange={(e) => set('draft', e.target.value)} /><span className="hint hint-long">{cfg.draft.hint}</span>
             </>) })}
             {F({ id: 'f-live', children: (<>
               <label htmlFor="f-live">{cfg.live.label}<span className="req">*</span></label>
-              <input type="date" id="f-live" value={f.live} onChange={(e) => set('live', e.target.value)} /><span className="hint">{cfg.live.hint}</span>
+              <input type="date" id="f-live" value={f.live} onChange={(e) => set('live', e.target.value)} /><span className="hint hint-long">{cfg.live.hint}</span>
             </>) })}
             <div className={'lead' + (tight ? ' tight' : '')}>{leadText}</div>
             {tight && F({ id: 'f-urgent', cls: 'full', children: (<>
               <label htmlFor="f-urgent">일정이 촉박한 이유<span className="req">*</span></label>
-              <textarea id="f-urgent" placeholder="예: 협력사 일정 변경으로 오픈일이 당겨짐" value={f.urgent} onChange={(e) => set('urgent', e.target.value)} />
+              <textarea id="f-urgent" placeholder="예) 협력사 일정이 바뀌어 오픈일이 당겨졌어요" value={f.urgent} onChange={(e) => set('urgent', e.target.value)} />
             </>) })}
             <div className="f full"><label className="check"><input type="checkbox" checked={f.meet} onChange={(e) => set('meet', e.target.checked)} /> {cfg.meet}</label></div>
           </div>
-        </fieldset>
+        ))}
 
-        <fieldset>
-          <legend><div className="sec-title"><span className="step">{cfg.step3 ? 5 : 4}</span>자료<small>{cfg.step5.sub}</small></div></legend>
+        {Pane('ref', (
           <div className="fields">
-            <div className="f full"><label htmlFor="f-files">기획안 · 원본 자료 링크</label>
-              <textarea id="f-files" style={{ minHeight: 64 }} placeholder={cfg.filesPh} value={f.files} onChange={(e) => set('files', e.target.value)} /></div>
             <div className="f full"><span className="lbl">{`${cfg.refs.label} · 파일`}</span>
-              {cfg.refs.note && <p className="refs-note" id="refs-note">{cfg.refs.note}</p>}
+              {cfg.refs.note && <p className="refs-note hint-long" id="refs-note">{cfg.refs.note}</p>}
               <div
                 className={'drop' + (over ? ' over' : '')}
                 id="drop"
@@ -510,57 +573,67 @@ export default function RequestForm({ active, forceMode, me, roster, editing, on
                 onDragLeave={() => setOver(false)}
                 onDrop={(e) => { e.preventDefault(); setOver(false); at.add(droppedFiles(e.dataTransfer, toast)); }}
               >
-                <b>파일을 끌어다 놓거나 눌러서 선택</b><br />이미지 · PDF · PPT · 엑셀 · PSD · AI · 영상 · ZIP 등 어떤 파일이든 돼요 · 캡처는 Ctrl+V<br />{`용량 제한 없음 · 이미지 ${MAX_IMG}장, 파일 ${MAX_FILES}개까지`}
+                <b>파일을 끌어다 놓거나 눌러서 고르기</b><br />
+                {`캡처는 Ctrl+V · 이미지 ${MAX_IMG}장, 파일 ${MAX_FILES}개까지`}
+                <span className="hint-long"><br />PPT · PSD · AI · 영상 · ZIP 등 어떤 파일이든 되고, 용량 제한이 없어요.</span>
               </div>
               <input type="file" ref={fileRef} multiple hidden onChange={(e) => { at.add([...e.target.files]); e.target.value = ''; }} />
               <div className="thumbs">
                 {refImgs.map((x) => {
                   const src = '/api/files/' + x.id;
-                  const n = x.id ? marks.filter((m) => m.src === src).length : 0;
+                  const nm = x.id ? marks.filter((m) => m.src === src).length : 0;
                   return (
                     <div className="thumb" key={x.k}>
                       <RefImg src={x.local || src} onZoom={onZoom} />
                       {x.busy && <span className="busy">{busyText(x)}</span>}
                       <button type="button" className="x" aria-label={x.busy ? '올리기 취소' : '이미지 빼기'} onClick={() => removeImg(x)}>✕</button>
-                      {x.id && <button type="button" className="mark-btn" onClick={() => setMarking({ src, name: cfg.refs.short || '첨부 이미지' })}>{n ? `${n}곳 표시함` : '위치 표시'}</button>}
+                      {x.id && <button type="button" className="mark-btn" onClick={() => setMarking({ src, name: cfg.refs.short || '첨부 이미지' })}>{nm ? `${nm}곳 표시함` : '위치 표시'}</button>}
                     </div>
                   );
                 })}
               </div>
               <FileRows files={at.files} onRemove={(x) => at.removeFile(x, !editing)} />
               {marks.length > 0 && <MarksBlock marks={marks} onZoom={onZoom} />}
-              {marking && <MarkEditor src={marking.src} name={marking.name} marks={marks.filter((m) => m.src === marking.src)} start={startOf(marks, marking.src)} onClose={() => setMarking(null)} onDone={(list) => { setMarks((cur) => replaceMarks(cur, marking.src, list)); setMarking(null); }} />}
-              {refImgs.some((x) => x.id) && !marks.length && <span className="hint">이미지의 ‘위치 표시’를 누르면 고칠 곳 · 참고할 곳에 번호 · 네모 · 화살표를 그릴 수 있어요.</span>}
-              </div>
+              {marking && <MarkEditor src={marking.src} name={marking.name} marks={marks.filter((m) => m.src === marking.src)} start={startOf(marks, marking.src)} onClose={() => setMarking(null)} onDone={(list) => { setMarks((c) => replaceMarks(c, marking.src, list)); setMarking(null); }} />}
+              {refImgs.some((x) => x.id) && !marks.length && <span className="hint hint-long">이미지의 [위치 표시]를 누르면 고칠 곳을 그려 넣을 수 있어요.</span>}
+            </div>
             <div className="f full"><label htmlFor="f-ref">{cfg.refs.desc}</label>
               <textarea id="f-ref" style={{ minHeight: 64 }} placeholder={cfg.refPh} value={f.ref} onChange={(e) => set('ref', e.target.value)} /></div>
+            <div className="f full"><label htmlFor="f-files">기획안 · 원본 자료 링크</label>
+              <textarea id="f-files" style={{ minHeight: 64 }} placeholder={cfg.filesPh} value={f.files} onChange={(e) => set('files', e.target.value)} /></div>
           </div>
-        </fieldset>
+        ))}
 
-        <div className="submit-bar">
-          {!editing && <span className="note">작성 중인 내용은 이 브라우저에 임시 저장됩니다.</span>}
-          {editing && <span className="note" />}
-          {!editing && <button type="button" className="btn ghost" onClick={resetForm}>비우기</button>}
+        {Pane('check', (
+          <dl className="wz-sum">
+            {sum.map(([k, label, body]) => (
+              <div key={k}>
+                <dt>{label}</dt>
+                <dd>
+                  <div className="v">{body}</div>
+                  <button type="button" className="linkbtn" aria-label={`${label} 고치기`} onClick={() => move(steps.findIndex((s) => s.k === k))}>고치기</button>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ))}
+      </div>
+
+      {msg && <p className="wz-err" role="alert">{msg}</p>}
+      <div className="wz-foot">
+        <div className="wz-btns">
+          {editing && <button type="button" className="btn ghost" onClick={onCancelEdit}>수정 취소</button>}
+          {!(editing && step === 0) && <button type="button" className="btn" onClick={prev}><Icon name="left" size={16} />이전</button>}
+          {!editing && dirty && <button type="button" className="btn ghost sm" onClick={resetForm}>비우기</button>}
+        </div>
+        <span className="note hint-long">{editing ? '바뀐 항목은 진행 기록에 남아요.' : '쓰던 내용은 이 브라우저에 저장돼요.'}</span>
+        <div className="wz-btns r">
+          {editing && !last && <button type="button" className="btn" onClick={next}>다음<Icon name="right" size={16} /></button>}
           <button type="submit" className="btn primary" disabled={busy}>
-            {busy ? (editing ? '저장 중…' : '제출 중…') : editing ? '수정 저장' : '요청서 제출'}
+            {editing ? (busy ? '저장 중…' : '수정 저장') : last ? (busy ? '보내는 중…' : '요청서 보내기') : <>다음<Icon name="right" size={16} /></>}
           </button>
         </div>
-      </form>
-
-      {done && (
-        <div className="ticket done-card">
-          <Icon name="check" size={30} cls="hero" />
-          <div style={{ color: 'var(--muted)', fontSize: 14 }}>요청서가 접수되었습니다</div>
-          <div className="no">{done.no}</div>
-          <p style={{ margin: 0, color: 'var(--muted)', maxWidth: '46ch' }}>담당자가 확인 후 일정을 정하면 ‘요청 현황’에 표시됩니다. Flow에도 공유하려면 아래 버튼으로 요약을 복사해 붙여 주세요.</p>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-            <button type="button" className="btn" onClick={() => copyText(shareText(done.request, {}, requestUrl(done.request.id, me.site || location.origin)), toast, 'Flow 공유용 요약을 복사했어요. 요청 링크도 들어 있어요.')}>Flow 공유용 요약 복사</button>
-            <button type="button" className="btn" onClick={() => { setDone(null); go('list'); }}>요청 현황 보기</button>
-            <button type="button" className="btn primary" onClick={() => setDone(null)}>새 요청서 작성</button>
-          </div>
-        </div>
-      )}
       </div>
-    </section>
+    </form>
   );
 }

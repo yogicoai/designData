@@ -25,7 +25,7 @@ export const PATCH = handle(async (req, { params }) => {
     const r = await db.collection('requests').findOne({ _id: id }, { projection: { team: 1, ownerId: 1, name: 1 } });
     if (!catAllowed(r?.team, b.cat)) return fail('invalid', '항목을 골라 주세요.');
     // 수정·보완 요청으로 바꾸는 건 남길 때와 같은 규칙 (요청자 본인 또는 담당 팀)
-    if (isRevCat(b.cat) && !isRevCat(p.cat) && !session.isAdmin && r?.ownerId !== session.uid) return fail('forbidden', `수정·보완 요청은 요청자(${r?.name || ''})만 남길 수 있어요.`, 403);
+    if (isRevCat(b.cat) && !isRevCat(p.cat) && !session.isAdmin && r?.ownerId !== session.uid) return fail('forbidden', `수정 요청은 요청자(${r?.name || ''})만 남길 수 있어요.`, 403);
     cat = b.cat;
   }
   if (text === p.text && cat === p.cat) return json(session, { ok: true, same: true });

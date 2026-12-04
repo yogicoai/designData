@@ -12,9 +12,9 @@ import { circled, markType, MARK_MAX, MARK_TYPES } from '@/lib/shared/marks';
 
 const r1 = (v) => Math.round(Math.min(100, Math.max(0, v)) * 10) / 10;
 const PH = {
-  pin: '어떻게 고칠까요? 예: 띄어쓰기 ‘겨울엔 요기보’',
-  box: '이 영역을 어떻게? 예: 사진을 더 밝게 · 다른 컷으로',
-  arrow: '어디로 옮길까요? 예: 이 버튼을 여기로 · 2번과 3번 순서 바꾸기',
+  pin: '어떻게 고칠까요? 예) 띄어쓰기 ‘겨울엔 요기보’',
+  box: '이 영역을 어떻게? 예) 사진을 더 밝게 · 다른 컷으로',
+  arrow: '어디로 옮길까요? 예) 이 버튼을 여기로 · 2번과 3번 순서 바꾸기',
 };
 
 /* 이미지 상자의 px 크기 — 화살표 머리가 늘어나 보이지 않게 SVG 는 px 로 그림 */
@@ -229,7 +229,7 @@ export default function MarkEditor({ src, name, marks: initial, start = 1, onDon
   const set = (i, note) => setMarks((cur) => cur.map((m, j) => (j === i ? { ...m, note } : m)));
   const drop = (i) => setMarks((cur) => cur.filter((_, j) => j !== i));
 
-  const guide = tool === 'arrow' ? '옮길 것에서 옮길 곳까지 끌어 주세요 — 위치 이동 · 순서 바꾸기' : '고칠 곳을 누르면 번호, 끌면 영역(네모)이 표시돼요';
+  const guide = tool === 'arrow' ? '옮길 것에서 옮길 곳까지 끌어 주세요' : '고칠 곳을 누르면 번호, 끌면 네모가 표시돼요';
   return (
     <div className="modal-bg mk-bg" role="dialog" aria-modal="true" aria-label={readOnly ? '수정 위치 보기' : '고칠 곳 표시'} onClick={(e) => { if (e.target === e.currentTarget) tryClose(); }}>
       <div className={'mk-editor' + (readOnly ? ' ro' : '')}>
@@ -263,8 +263,8 @@ export default function MarkEditor({ src, name, marks: initial, start = 1, onDon
                 {!marks.length && (
                   <div className="mk-guide">
                     <p><span className="g-ic">●</span><span>고칠 곳을 <b>누르면</b> 번호가 찍혀요</span></p>
-                    <p><span className="g-ic">▢</span><span>누른 채 <b>끌면</b> 그 영역이 네모로 표시돼요</span></p>
-                    <p><span className="g-ic">→</span><span>위 <b>[옮기기 · 순서]</b>를 고르고 끌면 화살표 — ‘이걸 여기로’, 순서 바꾸기</span></p>
+                    <p><span className="g-ic">▢</span><span>누른 채 <b>끌면</b> 네모로 표시돼요</span></p>
+                    <p><span className="g-ic">→</span><span>위 <b>[옮기기 · 순서]</b>를 고르고 끌면 화살표가 그려져요</span></p>
                     <p className="hint">표시마다 어떻게 고칠지 한 줄씩 적어 주세요.</p>
                   </div>
                 )}

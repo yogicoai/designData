@@ -5,7 +5,7 @@
    (12-02 사용자: "수정 요청이 없는데 왜 2차 완성본까지 있어야 하니 · 생기면 1차·2차 둘 다 볼 수 있게")
    드롭박스 폴더에 직접 넣어도 보임. 요청자는 보기·받기만. */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { H4, RefImg, copyText } from './ui';
+import { H4, Icon, RefImg, copyText } from './ui';
 import { api, uploadResult, dropboxLink } from '@/lib/client/api';
 import { fmtDT } from '@/lib/shared/dates';
 import { fmtSize } from '@/lib/shared/files';
@@ -61,7 +61,7 @@ export default function ResultsPanel({ r, s, me, toast, onZoom, onChanged, onMar
     } catch (e) { toast(e?.message || '링크를 만들지 못했어요.'); }
   }
   async function del(f) {
-    if (!window.confirm(`‘${f.name}’ 파일을 지울까요? (드롭박스 휴지통에서 되살릴 수 있어요)`)) return;
+    if (!window.confirm(`‘${f.name}’ 파일을 지울까요?\n드롭박스 휴지통에서 되살릴 수 있어요.`)) return;
     try { await api(`/api/requests/${r.id}/results/file?p=${encodeURIComponent(f.p)}`, { method: 'DELETE' }); await load(); onChanged?.(); }
     catch (e) { toast(e?.message || '지우지 못했어요.'); }
   }
@@ -77,23 +77,23 @@ export default function ResultsPanel({ r, s, me, toast, onZoom, onChanged, onMar
       {!bare && <H4 ic="image">완성본{latest > 0 && <span className="r g">{`${latest > 1 ? `1~${latest}차` : '1차'} · 원본 그대로 드롭박스에 저장`}</span>}</H4>}
       {admin && (
         <div className="res-tools">
-          <button type="button" className="btn sm primary" disabled={!!busy || !data} onClick={() => fileRef.current?.click()}>{isFix ? `${cur}차 수정 반영본 올리기` : '완성본 올리기'}</button>
-          {data?.osPath && <button type="button" className="btn sm ghost" onClick={() => copyText(data.osPath, toast, '폴더 경로를 복사했어요. 탐색기 주소창에 붙여 넣으세요.')}>폴더 경로 복사</button>}
-          {data?.webUrl && <a className="btn sm ghost" href={data.webUrl} target="_blank" rel="noopener">드롭박스에서 열기</a>}
+          <button type="button" className="btn sm primary" disabled={!!busy || !data} onClick={() => fileRef.current?.click()}><Icon name="upload" size={16} />{isFix ? `${cur}차 수정 반영본 올리기` : '완성본 올리기'}</button>
+          {data?.osPath && <button type="button" className="btn sm ghost" onClick={() => copyText(data.osPath, toast, '폴더 경로를 복사했어요. 탐색기 주소창에 붙여 넣어 주세요.')}><Icon name="folder" size={16} />폴더 경로 복사</button>}
+          {data?.webUrl && <a className="btn sm ghost" href={data.webUrl} target="_blank" rel="noopener"><Icon name="link" size={16} />드롭박스에서 열기</a>}
           <input id={`res-file-${r.id}`} type="file" multiple hidden ref={fileRef} onChange={(e) => { upload([...e.target.files]); e.target.value = ''; }} />
-          <span className="hint">
+          <span className="hint hint-long">
             {isFix
-              ? `아직 반영 안 된 수정 요청이 ${data.pendingRevs}건 있어서, 지금 올리는 파일은 ${cur}차 완성본으로 따로 모여요. ${latest}차는 그대로 남아요.`
+              ? `반영할 수정 요청이 ${data.pendingRevs}건 있어요.\n지금 올리면 ${cur}차 완성본이 되고, ${latest}차는 그대로 남아요.`
               : latest
-                ? `지금 올리는 파일은 ${cur}차 완성본에 더해져요. 요청자가 수정 요청을 남기면 그다음부터는 자동으로 ${cur + 1}차가 돼요.`
-                : '파일을 여기로 끌어다 놓아도 돼요. 올리면 요청자에게 알림이 가요.'}
+                ? `지금 올리면 ${cur}차 완성본에 더해져요.\n수정 요청이 오면 그다음부터 ${cur + 1}차가 돼요.`
+                : '파일을 여기로 끌어다 놓아도 돼요.\n올리면 요청자에게 알림이 가요.'}
           </span>
         </div>
       )}
       {busy && <div className="hint res-busy">{busy}</div>}
       {err && <div className="hint" style={{ color: 'var(--warn)' }}>{err}</div>}
       {!data && !err && <div className="hint">불러오는 중…</div>}
-      {data && !rounds.length && <div className="res-empty">{admin ? '아직 올린 완성본이 없어요.' : '아직 올라온 완성본이 없어요. 담당 팀이 올리면 여기에 보이고 알림이 가요.'}</div>}
+      {data && !rounds.length && <div className="res-empty">{admin ? '아직 올린 완성본이 없어요.' : '아직 올라온 완성본이 없어요.\n담당 팀이 올리면 여기에 보이고 알림이 가요.'}</div>}
       {rounds.map((g) => {
         const imgs = g.files.filter((f) => f.image);
         const others = g.files.filter((f) => !f.image);

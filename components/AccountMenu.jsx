@@ -1,21 +1,21 @@
 'use client';
-/* 오른쪽 위 계정 메뉴 — 내 이름 · 알림 켜기/끄기 · 앱으로 설치 · 비밀번호 바꾸기 · (담당 팀) 계정 관리 · 로그아웃 */
+/* 오른쪽 위 계정 메뉴 — 내 이름 · 알림 켜기/끄기 · 설명 글 보기 · 앱으로 설치 · 비밀번호 바꾸기 · (담당 팀) 계정 관리 · 로그아웃 */
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './ui';
 import { staffLabel } from '@/lib/shared/users';
 import { Avatar } from './FeedView';
 
 const PUSH_TEXT = {
-  on: '켜짐 — 창을 닫아 둬도 윈도우 알림으로 와요',
-  off: '꺼짐',
-  denied: '브라우저에서 차단됨 — 주소창 왼쪽 자물쇠 → 알림 → 허용',
-  insecure: 'http 주소라 윈도우 알림은 못 켜요 — 알림은 화면 위 종(알림함)에 모두 쌓여요',
-  unsupported: '이 브라우저는 알림을 지원하지 않아요 (크롬·엣지 권장)',
-  nokey: '서버 알림 설정 전이에요',
+  on: '켜져 있어요.\n창을 닫아도 윈도우 알림이 와요.',
+  off: '꺼져 있어요.',
+  denied: '브라우저에서 막혀 있어요.\n주소창 왼쪽 자물쇠 → 알림 → 허용',
+  insecure: '이 주소(http)에서는 윈도우 알림을 못 켜요.\n알림은 화면 위 종에 모두 쌓여요.',
+  unsupported: '이 브라우저는 알림을 지원하지 않아요.\n크롬이나 엣지로 열어 주세요.',
+  nokey: '서버 알림 설정이 아직 없어요.',
   busy: '바꾸는 중…',
 };
 
-export default function AccountMenu({ me, push, onPush, install, onInstall, onPassword, onUsers, onLogout }) {
+export default function AccountMenu({ me, push, onPush, install, onInstall, hints, onHints, onPassword, onUsers, onLogout }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -51,9 +51,16 @@ export default function AccountMenu({ me, push, onPush, install, onInstall, onPa
             </div>
             <button type="button" role="switch" aria-checked={pushOn} aria-label="알림 켜기" className="switch" disabled={!canToggle} onClick={() => onPush(!pushOn)}><span /></button>
           </div>
+          <div className="acct-push">
+            <div>
+              <b><Icon name="text" size={17} />설명 글 보기</b>
+              <small>{hints ? '화면마다 짧은 설명이 보여요.' : '설명을 숨겨서 화면이 간단해요.'}</small>
+            </div>
+            <button type="button" role="switch" aria-checked={hints} aria-label="설명 글 보기" className="switch" onClick={() => onHints(!hints)}><span /></button>
+          </div>
           {install !== 'hidden' && (
             <button type="button" role="menuitem" className="acct-item" disabled={install === 'installed'} onClick={pick(onInstall)}>
-              <Icon name="install" size={17} />{install === 'installed' ? '앱으로 열려 있어요' : '앱으로 설치 (바탕화면·작업표시줄)'}
+              <Icon name="install" size={17} />{install === 'installed' ? '앱으로 열려 있어요' : '앱으로 설치 (바탕화면 · 작업표시줄)'}
             </button>
           )}
           <button type="button" role="menuitem" className="acct-item" onClick={pick(onPassword)}><Icon name="key" size={17} />비밀번호 바꾸기</button>

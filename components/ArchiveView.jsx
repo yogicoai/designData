@@ -1,21 +1,23 @@
 'use client';
-/* 문서 보관 (디자인팀 전용) — 달마다 엑셀(목록)·워드(요청서 전체) */
+/* 문서 보관 (담당 팀) — 라이브 날짜 기준으로 달마다 엑셀(목록) · 워드(요청서 전체)
+   12-04 피드백: 날짜 기준 고르기를 없애고(늘 라이브 날짜), 팀(디자인 · VMD · 개발)으로 나눠 봄. 협업 요청은 두 팀 모두에 셈 */
 import { useState } from 'react';
 import { Icon, Chip } from './ui';
-import { SCOPES } from '@/lib/shared/constants';
+import { SCOPES, TEAMS, teamColor } from '@/lib/shared/constants';
 import { pad, fmt, monthKey, firstOfMonth } from '@/lib/shared/dates';
 
 export default function ArchiveView({ rows, onOpen, onExport }) {
   const [amonth, setAmonth] = useState(() => firstOfMonth());
-  const [basis, setBasis] = useState('live');
+  const [team, setTeam] = useState('');
   const [scope, setScope] = useState('done');
   const [sel, setSel] = useState(() => new Set());
 
   const mk = monthKey(amonth);
-  const idsFor = (k) => {
+  const inMonth = rows.filter((x) => (x.live || '').slice(0, 7) === mk);
+  const inTeam = (x, t) => !t || (x.teams || []).includes(t);
+  const idsFor = (k, t = team) => {
     const ok = SCOPES.find((x) => x.k === k).ok;
-    return rows.filter((x) => ok(x.s) && ((basis === 'req' ? x.r.requestDate : x.live) || '').slice(0, 7) === mk)
-      .sort((a, b) => (a.live || '').localeCompare(b.live || ''));
+    return inMonth.filter((x) => ok(x.s) && inTeam(x, t)).sort((a, b) => (a.live || '').localeCompare(b.live || ''));
   };
   const list = idsFor(scope);
   const live = new Set(list.map((x) => x.r.id));
@@ -24,22 +26,24 @@ export default function ArchiveView({ rows, onOpen, onExport }) {
   const moveMonth = (d) => { setAmonth(new Date(amonth.getFullYear(), amonth.getMonth() + d, 1)); setSel(new Set()); };
 
   const targets = () => (n ? [list.filter((x) => sel.has(x.r.id)).map((x) => x.r.id), 'sel'] : [list.map((x) => x.r.id), 'month']);
-  const meta = { amonth, scope, basis };
+  const meta = { amonth, scope, team };
+  const scopeLabel = SCOPES.find((x) => x.k === scope).label;
 
   return (
     <section id="view-archive">
-      <div className="arch-intro"><h2>문서 보관</h2><p>담당 팀(디자인 · VMD · 개발)만 보이는 화면이에요. 달마다 요청서를 엑셀(목록)이나 워드(요청서 전체 내용)로 받아 보관하세요. 줄마다 개별로도 받을 수 있어요.</p></div>
+      <div className="arch-intro"><h2>문서 보관</h2><p className="hint-long">{'달마다 요청서를 모아 엑셀(목록)이나 워드(요청서 전체)로 받아 보관해요.\n라이브 날짜가 그 달인 요청이 모여요.'}</p></div>
       <div className="arch-head">
         <div className="month-nav">
           <button type="button" className="btn" aria-label="이전 달" onClick={() => moveMonth(-1)}>‹</button>
           <h2 className="mono">{`${amonth.getFullYear()}.${pad(amonth.getMonth() + 1)}`}</h2>
           <button type="button" className="btn" aria-label="다음 달" onClick={() => moveMonth(1)}>›</button>
         </div>
-        <div className="arch-opts">
-          <select aria-label="월 기준" value={basis} onChange={(e) => { setBasis(e.target.value); setSel(new Set()); }}>
-            <option value="live">라이브 날짜 기준</option>
-            <option value="req">요청일 기준</option>
-          </select>
+        <div className="seg arch-teams" role="group" aria-label="팀">
+          {[['', '모든 팀'], ...TEAMS.map((t) => [t.k, t.k])].map(([k, l]) => (
+            <button key={k || 'all'} type="button" aria-pressed={String(team === k)} onClick={() => { setTeam(k); setSel(new Set()); }}>
+              {k && <i className="tdot" style={{ '--c': teamColor(k) }} />}{l}<span className="mono acnt">{idsFor(scope, k).length}</span>
+            </button>
+          ))}
         </div>
       </div>
       <div className="seg arch-tabs" role="tablist" aria-label="보관할 요청 종류">
@@ -60,20 +64,20 @@ export default function ArchiveView({ rows, onOpen, onExport }) {
           <span>{n ? `${list.length}건 중 ${n}건 선택` : `${list.length}건`}</span>
         </label>
         <div className="arch-btns">
-          <button type="button" className="btn" disabled={!list.length} onClick={() => { const [ids, k] = targets(); onExport('xlsx', ids, k, meta); }}>{n ? `선택 ${n}건 엑셀로 받기` : '이 달 엑셀로 받기'}</button>
-          <button type="button" className="btn primary" disabled={!list.length} onClick={() => { const [ids, k] = targets(); onExport('docx', ids, k, meta); }}>{n ? `선택 ${n}건 워드로 받기` : '이 달 워드로 받기'}</button>
+          <button type="button" className="btn" disabled={!list.length} onClick={() => { const [ids, k] = targets(); onExport('xlsx', ids, k, meta); }}><Icon name="layers" size={17} />{n ? `선택 ${n}건 엑셀로 받기` : '이 달 엑셀로 받기'}</button>
+          <button type="button" className="btn primary" disabled={!list.length} onClick={() => { const [ids, k] = targets(); onExport('docx', ids, k, meta); }}><Icon name="doc" size={17} />{n ? `선택 ${n}건 워드로 받기` : '이 달 워드로 받기'}</button>
         </div>
       </div>
       <div className="arows">
         {!list.length ? (
           <div className="empty">
             <Icon name="folder" size={28} cls="hero" />
-            <b>{`이 달에 ${SCOPES.find((x) => x.k === scope).label} 요청이 없어요`}</b>위에서 달이나 기준(라이브/요청일), 탭을 바꿔 보세요.
+            <b>{`라이브가 이 달인 ${team ? team + ' ' : ''}${scope === 'all' ? '' : scopeLabel + ' '}요청이 없어요`}</b>달이나 팀을 바꿔 보세요.
           </div>
         ) : (
           <>
-            <div className="arow head"><span /><span>요청번호</span><span>프로젝트</span><span>부서 · 요청자</span><span>라이브</span><span>상태</span><span>담당</span><span>개별 받기</span></div>
-            {list.map(({ r, rv, s, live: lv, who }) => (
+            <div className="arow head"><span /><span>요청번호</span><span>프로젝트</span><span>요청자</span><span>라이브</span><span>상태</span><span>담당</span><span>개별 받기</span></div>
+            {list.map(({ r, st, live: lv, who }) => (
               <div className="arow" key={r.id}>
                 <input type="checkbox" aria-label={`${r.title} 선택`} checked={sel.has(r.id)} onChange={(e) => {
                   const next = new Set(sel);
@@ -82,9 +86,9 @@ export default function ArchiveView({ rows, onOpen, onExport }) {
                 }} />
                 <span className="no">{r.no || ''}</span>
                 <button type="button" className="at" onClick={() => onOpen(r.id)}>{r.title}</button>
-                <span className="ad"><b>{r.dept}</b> <span>{r.name}</span></span>
+                <span className="ad"><b>{r.name}</b><span>{r.dept}</span></span>
                 <span className="mono">{fmt(lv)}</span>
-                <span><Chip s={s} /></span>
+                <span><Chip s={st} /></span>
                 <span className={'who' + (who ? '' : ' none')}>{who || '미배정'}</span>
                 <span className="abtns">
                   <button type="button" className="btn sm" onClick={() => onExport('docx', [r.id], 'one')}>워드</button>
@@ -95,7 +99,7 @@ export default function ArchiveView({ rows, onOpen, onExport }) {
           </>
         )}
       </div>
-      <p className="gnote">엑셀은 ‘요청 목록’과 ‘산출물’ 두 시트로, 워드는 표지(목록) 뒤에 요청서 한 건씩 페이지를 나눠 담아요. 기획안 이미지와 레퍼런스 이미지도 워드에 함께 들어가요. 체크한 요청이 있으면 체크한 것만 받아요.</p>
+      <p className="gnote hint-long">{'엑셀에는 요청 목록 · 산출물 · 진행 기록이, 워드에는 요청서 한 건마다 내용과 진행 기록이 들어가요.\n체크한 요청이 있으면 체크한 것만 받아요.'}</p>
     </section>
   );
 }

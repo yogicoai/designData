@@ -97,10 +97,11 @@ export default function UsersEditor({ roster, me, onClose, onSaved, toast }) {
         <button type="button" className="btn ghost icon-btn" aria-label="닫기" onClick={onClose}><Icon name="close" size={18} /></button>
       </div>
       <div className="drawer-head">
-        <div className="dh-meta" style={{ display: 'block', lineHeight: 1.6 }}>
-          본사 직원 계정이자 요청서의 요청자 명단이에요. 이메일은 Flow 에 쓰는 주소로 넣어 주세요.
-          새로 넣거나 초기화한 사람은 임시 비밀번호 <b className="mono">{temp}</b> 로 들어와서 새 비밀번호를 정해요.
-          <br />담당 팀을 고른 사람은 그 팀 요청을 처리할 수 있고 ‘새 요청·수정 요청’ 알림을 받아요.
+        <div className="dh-meta u-intro">
+          <span className="hint-long">본사 직원 계정이자 요청서의 요청자 명단이에요.</span>
+          <span className="hint-long">이메일은 Flow 에 쓰는 주소로 넣어 주세요.</span>
+          <span className="hint-long">새로 넣거나 초기화한 사람은 임시 비밀번호 <b className="mono">{temp}</b> 로 들어와 새 비밀번호를 정해요.</span>
+          <span className="hint-long">담당 팀을 고른 사람은 그 팀 요청을 처리하고, 새 요청 · 수정 요청 알림을 받아요.</span>
           <span className="u-count">{`전체 ${rows.filter((x) => !x.removed).length}명 · 로그인해서 쓰는 중 ${nLogin}명`}</span>
         </div>
       </div>
@@ -114,7 +115,7 @@ export default function UsersEditor({ roster, me, onClose, onSaved, toast }) {
           <div className="u-bulk">
             <label htmlFor="u-bulk">한 줄에 한 명 · <span className="mono">이름 직급 (부서) 이메일 [담당 팀]</span></label>
             <textarea id="u-bulk" value={bulk} onChange={(e) => setBulk(e.target.value)} placeholder={'예)\n김바르미 과장 (온라인고객지원팀) barmi@yogibo.kr\n이승환 대리 (마케팅디자인) sh@yogibo.kr 개발'} />
-            <span className="hint">{`이미 있는 사람(같은 이메일이나 같은 이름·직급·부서)은 이메일·담당 팀만 채워져요. 부서: ${DEPTS.join(', ')}`}</span>
+            <span className="hint">{`이미 있는 사람(같은 이메일이나 같은 이름 · 직급 · 부서)은 이메일 · 담당 팀만 채워져요.\n부서: ${DEPTS.join(' · ')}`}</span>
             <div><button type="button" className="btn sm primary" onClick={applyBulk}>목록에 넣기</button></div>
           </div>
         )}
@@ -149,7 +150,7 @@ export default function UsersEditor({ roster, me, onClose, onSaved, toast }) {
               </div>
             );
           })}
-          {!shown.length && <div className="hint" style={{ padding: '16px 4px' }}>{rows.length ? '검색에 맞는 사람이 없어요.' : '아직 계정이 없어요. ‘사람 추가’나 ‘여러 명 붙여 넣기’로 넣어 주세요.'}</div>}
+          {!shown.length && <div className="hint" style={{ padding: '16px 4px' }}>{rows.length ? '검색에 맞는 사람이 없어요.' : '아직 계정이 없어요.\n‘사람 추가’나 ‘여러 명 붙여 넣기’로 넣어 주세요.'}</div>}
         </div>
         {msg && <div className="hint" style={{ color: 'var(--warn)', marginTop: 10 }}>{msg}</div>}
       </div>

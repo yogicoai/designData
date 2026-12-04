@@ -1,11 +1,12 @@
 'use client';
-/* 디자인 요청 데스크 — 로그인 → 상단 탭(작성/현황/일정표/문서 보관) + 상세 서랍.
-   2026-12-01: 개인 계정 로그인 · 계정 메뉴(알림·앱 설치·비밀번호·계정 관리) · 알림을 누르면 그 요청이 열림 */
+/* 디자인 요청 데스크 — 로그인 → 탭(피드 · 내 업무 · 요청 목록 · 일정표 · 문서 보관) + 상세 · 작성 팝업.
+   2026-12-01: 개인 계정 로그인 · 계정 메뉴(알림·앱 설치·비밀번호·계정 관리) · 알림을 누르면 그 요청이 열림
+   2026-12-04: [업무 요청하기]는 탭 줄 오른쪽(좁은 화면은 오른쪽 아래) — 어느 화면에서나 보임 · 사용 방법은 처음 한 번 + '?' */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import RequestForm from './RequestForm';
+import Compose from './Compose';
 import ListView from './ListView';
 import FeedView from './FeedView';
-import MyWorkView, { toMe } from './MyWorkView';
+import MyWorkView, { toMe, isTodo } from './MyWorkView';
 import Drawer from './Drawer';
 import ScheduleView from './ScheduleView';
 import ArchiveView from './ArchiveView';
@@ -15,16 +16,17 @@ import AccountMenu from './AccountMenu';
 import NoticeBell from './NoticeBell';
 import ConfirmTodo from './ConfirmTodo';
 import ReportView from './ReportView';
+import GuideModal, { guideKey } from './GuideModal';
 import { Icon, Toast, AlertBox, Lightbox } from './ui';
 import { api, downloadExport } from '@/lib/client/api';
-import { store } from '@/lib/client/store';
+import { store, HINTS_KEY, HINTS_DEFAULT } from '@/lib/client/store';
 import { registerSW, pushStatus, enablePush, disablePush, syncPush, currentEndpoint } from '@/lib/client/push';
 import { SCOPES, teamOf, teamsOf } from '@/lib/shared/constants';
 import { monthKey } from '@/lib/shared/dates';
-import { statusOf, liveOf, startOf, draftOf, assigneeOf, safeName, isOpenStatus } from '@/lib/shared/model';
+import { statusOf, stageOf, liveOf, startOf, draftOf, assigneeOf, safeName, isOpenStatus } from '@/lib/shared/model';
 
 const POLL_MS = 15000;
-const VIEWS = ['feed', 'mine', 'list', 'schedule', 'archive', 'report']; // report = 리포트(담당 팀 · 마스터 · 임원, 헤더 종 옆 버튼) // 12-02 Flow 처럼: 피드가 첫 화면, 요청서 작성은 팝업(#new 로 와도 팝업)
+const VIEWS = ['feed', 'mine', 'list', 'schedule', 'archive', 'report']; // mine · archive = 담당 팀만, report = 리포트(담당 팀 · 마스터 · 임원). 요청서 작성은 팝업(#new 로 와도 팝업)
 const ASK_KEY = 'drq-push-ask'; // '알림 켜기' 안내를 닫은 날
 
 /* 알림·주소의 ?open=<요청 id> */
@@ -40,17 +42,19 @@ export default function DeskApp() {
   const [openId, setOpenId] = useState(null);
   const [panel, setPanel] = useState(null); // 'users' | 'password'
   const [editing, setEditing] = useState(null); // { id, orig }
-  const [pipeFilter, setPipeFilter] = useState('');
+  const [guide, setGuide] = useState(false); // 사용 방법 창
+  const [hints, setHints] = useState(HINTS_DEFAULT); // 설명 글 보기
   const [alert, setAlert] = useState(null);
   const [zoom, setZoom] = useState(null);
   const [home, setHome] = useState(0); // 로고 누를 때마다 +1 → 각 화면을 처음 상태로
-  const [compose, setCompose] = useState(null); // 요청서 작성 팝업 { mode: 'quick' | 'project', n }
+  const [compose, setCompose] = useState(null); // 업무 요청하기 팝업 { mode?, n } — mode 가 없으면 고르는 화면부터
   const [push, setPush] = useState('off');
   const [askPush, setAskPush] = useState(false);
   const [install, setInstall] = useState('hidden'); // ready | manual | installed | hidden
   const rev = useRef('');
   const toastT = useRef(null);
   const pendingOpen = useRef('');
+  const cameByLink = useRef(false); // 알림 · 링크로 들어왔으면 사용 방법 창을 먼저 띄우지 않음
   const installEvt = useRef(null);
 
   const toast = useCallback((msg) => {
@@ -79,6 +83,7 @@ export default function DeskApp() {
 
   useEffect(() => {
     pendingOpen.current = openParam(location.href);
+    cameByLink.current = !!pendingOpen.current;
     refresh(true);
     const t = setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, POLL_MS);
     const onFocus = () => refresh();
@@ -123,6 +128,20 @@ export default function DeskApp() {
     return () => { gone = true; };
   }, [auth, me.uid, me.vapid]);
 
+  /* 처음 들어온 사람에게 사용 방법을 한 번 (사람마다 · 이 브라우저) */
+  useEffect(() => {
+    if (auth !== 'ok' || !me.uid || !data.loaded || cameByLink.current) return;
+    const k = guideKey(me.uid);
+    if (store.get(k)) return;
+    store.set(k, 1);
+    setGuide(true);
+  }, [auth, me.uid, data.loaded]);
+
+  /* 설명 글 보기 · 숨기기 — 긴 설명(.hint-long)만 사라짐 (계정 메뉴 스위치, 이 브라우저에 기억) */
+  useEffect(() => { const v = store.get(HINTS_KEY); if (v != null) setHints(!!v); }, []);
+  useEffect(() => { document.documentElement.dataset.hints = hints ? 'on' : 'off'; }, [hints]);
+  const toggleHints = (on) => { setHints(on); store.set(HINTS_KEY, on ? 1 : 0); };
+
   async function togglePush(on) {
     setPush('busy');
     try {
@@ -143,10 +162,10 @@ export default function DeskApp() {
       const { outcome } = await ev.userChoice.catch(() => ({}));
       installEvt.current = null;
       setInstall(outcome === 'accepted' ? 'installed' : 'manual');
-      if (outcome === 'accepted') toast('설치했어요. 바탕화면·시작 메뉴의 ‘요청 데스크’로 열 수 있어요.');
+      if (outcome === 'accepted') toast('설치했어요. 바탕화면이나 시작 메뉴의 ‘요청 데스크’로 열 수 있어요.');
       return;
     }
-    setAlert({ title: '앱으로 설치하기', msg: '크롬·엣지 주소창 오른쪽의 설치 아이콘(모니터 모양)을 누르거나, 브라우저 메뉴(⋮ 또는 …) → ‘앱’ → ‘이 사이트를 앱으로 설치’를 눌러 주세요. 설치하면 바탕화면·작업표시줄에서 바로 열려요.' });
+    setAlert({ title: '앱으로 설치하기', msg: '주소창 오른쪽의 설치 아이콘(모니터 모양)을 눌러 주세요.\n안 보이면 브라우저 메뉴(⋮ 또는 …) → ‘앱’ → ‘이 사이트를 앱으로 설치’를 눌러 주세요.\n설치하면 바탕화면 · 작업표시줄에서 바로 열려요.' });
   }
 
   /* ---------- 로그인 · 로그아웃 ---------- */
@@ -162,6 +181,7 @@ export default function DeskApp() {
     setOpenId(null);
     setPanel(null);
     setEditing(null);
+    setGuide(false);
     setData({ loaded: false, requests: [], reviews: {}, roster: [], notices: { unread: 0, items: [] } });
     setMe({ uid: '', isAdmin: false });
     setAuth('login');
@@ -174,7 +194,7 @@ export default function DeskApp() {
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
-  const view = VIEWS.includes(hash) && (hash !== 'archive' || me.isAdmin) && (hash !== 'report' || me.report) ? hash : 'feed';
+  const view = VIEWS.includes(hash) && (!['archive', 'mine'].includes(hash) || me.isAdmin) && (hash !== 'report' || me.report) ? hash : 'feed';
   const go = useCallback((v) => { location.hash = v; }, []);
   // 예전 주소 #new = 작성 팝업 열기
   useEffect(() => {
@@ -189,9 +209,10 @@ export default function DeskApp() {
     setEditing(null);
     setCompose(null);
   };
-  const goFromForm = (v) => { setCompose(null); setEditing(null); go(v); };
+  /* 보낸 뒤 '보낸 요청 보기' */
+  const openSent = async (id) => { setCompose(null); await refresh(true); setOpenId(id); };
 
-  /* 로고 → 첫 화면 (요청자 = 요청서 작성, 담당 팀 = 요청 현황). 열린 창·필터는 닫고 처음 상태로 */
+  /* 로고 → 첫 화면(피드). 열린 창 · 고른 조건은 닫고 처음 상태로 */
   const goHome = (e) => {
     e.preventDefault();
     if (editing && !window.confirm('수정 중인 내용은 저장되지 않아요. 첫 화면으로 갈까요?')) return;
@@ -200,7 +221,6 @@ export default function DeskApp() {
     setOpenId(null);
     setPanel(null);
     setZoom(null);
-    setPipeFilter('');
     setHome((n) => n + 1);
     if (location.hash || location.search) history.pushState(null, '', location.pathname);
     setHash('');
@@ -212,7 +232,8 @@ export default function DeskApp() {
     const who = assigneeOf(r, rv);
     const team = teamOf(r, who);
     const teams = teamsOf(r);
-    return { r, rv, s: statusOf(r, rv), live: liveOf(r, rv), start: startOf(r, rv), draft: draftOf(r, rv), who, team, teams: teams.length ? teams : team ? [team] : [] };
+    // s = 저장된 상태(review · progress · done · hold · cancel · withdrawn), st = 화면에 보이는 상태 6개(요청 · 예정 · 진행 · 검토 · 완료 · 보류)
+    return { r, rv, s: statusOf(r, rv), st: stageOf(r, rv), live: liveOf(r, rv), start: startOf(r, rv), draft: draftOf(r, rv), who, team, teams: teams.length ? teams : team ? [team] : [] };
   }), [data]);
   const rowMap = useMemo(() => new Map(rows.map((x) => [x.r.id, x])), [rows]);
   const nOpen = rows.filter((x) => isOpenStatus(x.s)).length;
@@ -235,13 +256,14 @@ export default function DeskApp() {
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
+      if (guide) { setGuide(false); return; }
       if (zoom) { setZoom(null); return; }
       if (openId || panel === 'users') { closeDrawer(); return; }
       if (compose && !editing) setCompose(null);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [zoom, openId, panel, closeDrawer, compose, editing]);
+  }, [guide, zoom, openId, panel, closeDrawer, compose, editing]);
   useEffect(() => { if (openId && data.loaded && !rowMap.has(openId)) setOpenId(null); }, [openId, rowMap, data.loaded]);
 
   /* 첨부 칸 밖에 파일을 떨어뜨려도 브라우저가 그 파일로 넘어가지 않게 (쓰던 내용이 날아감) */
@@ -294,8 +316,9 @@ export default function DeskApp() {
       filename = `디자인요청서_${r?.no || ''}_${safeName(r?.title)}.${ext}`;
     } else {
       const sc = SCOPES.find((x) => x.k === meta.scope);
-      filename = `디자인요청_${monthKey(meta.amonth)}_${sc.file}${kind === 'sel' ? `_선택${ids.length}건` : ''}.${ext}`;
-      cover = { title: `디자인 요청서 보관 · ${meta.amonth.getFullYear()}년 ${meta.amonth.getMonth() + 1}월 · ${sc.label}`, sub: `${meta.basis === 'req' ? '요청일' : '라이브 날짜'} 기준` };
+      const tm = meta.team ? `_${meta.team}` : '';
+      filename = `디자인요청_${monthKey(meta.amonth)}${tm}_${sc.file}${kind === 'sel' ? `_선택${ids.length}건` : ''}.${ext}`;
+      cover = { title: `${meta.team || '디자인 · VMD · 개발'} 요청서 보관 · ${meta.amonth.getFullYear()}년 ${meta.amonth.getMonth() + 1}월 · ${sc.label}`, sub: '라이브 날짜 기준' };
     }
     toast(format === 'xlsx' ? '엑셀 파일을 만드는 중이에요…' : '워드 파일을 만드는 중이에요… (이미지가 많으면 조금 걸려요)');
     try {
@@ -337,12 +360,13 @@ export default function DeskApp() {
             <span className="brand-sub">본사 협업</span>
           </a>
           {/* 확인할 일 — 내 요청 중 결과가 왔는데 [확인 완료] 안 한 것 (접속할 때마다 펼침) */}
-          <ConfirmTodo rows={rows} loaded={data.loaded} hold={!!openId || !!compose || !!panel} onOpen={openDrawer} toast={toast} onChanged={() => refresh(true)} />
+          <ConfirmTodo rows={rows} loaded={data.loaded} hold={!!openId || !!compose || !!panel || guide} onOpen={openDrawer} toast={toast} onChanged={() => refresh(true)} />
           {me.report && (
             <a className="rp-btn" href="#report" aria-current={view === 'report' ? 'page' : undefined} title="리포트 — 요청 · 작업 · 수정 요청 · 확인 날짜">
               <Icon name="chart" size={18} /><span>리포트</span>
             </a>
           )}
+          <button type="button" className="help-btn" aria-label="사용 방법" title="사용 방법" onClick={() => setGuide(true)}><Icon name="help" size={21} /></button>
           <NoticeBell notices={data.notices} onOpen={openNotice} onReadAll={readAllNotices} />
           <AccountMenu
             me={me}
@@ -350,27 +374,34 @@ export default function DeskApp() {
             onPush={togglePush}
             install={install}
             onInstall={doInstall}
+            hints={hints}
+            onHints={toggleHints}
             onPassword={() => setPanel('password')}
             onUsers={() => { setOpenId(null); setPanel('users'); }}
             onLogout={logout}
           />
-          {/* Flow 프로젝트 머리: 아이콘 · 이름 · 설명 + 탭 */}
+          {/* 프로젝트 머리: 아이콘 · 이름 · 설명 (탭은 아래 .tabbar — 위에 붙어 따라옴) */}
           <div className="proj">
             <span className="proj-ic"><Icon name="clipboard" size={26} /></span>
             <div>
               <h1>디자인 요청 데스크</h1>
-              <p>본사 디자인 · VMD · 개발 요청 — 요청부터 완성본까지 한곳에서</p>
+              <p>디자인 · VMD · 개발, 요청부터 완성본까지 한곳에서</p>
             </div>
           </div>
-          <nav className="tabs" aria-label="화면 전환">
-            {tab('feed', 'inbox', '피드')}
-            {tab('mine', 'user', '내 업무', <span className="n mono">{rows.filter((x) => isOpenStatus(x.s) && (me.isAdmin ? toMe(x, me) : x.r.mine)).length}</span>)}
-            {tab('list', 'layers', '요청 목록', <span className="n mono">{nOpen}</span>)}
-            {tab('schedule', 'calendar', '디자인팀 일정표')}
-            {me.isAdmin && tab('archive', 'folder', '문서 보관')}
-          </nav>
         </div>
       </header>
+      <div className="tabbar">
+        <div className="wrap">
+          <nav className="tabs" aria-label="화면 전환">
+            {tab('feed', 'inbox', '피드')}
+            {me.isAdmin && tab('mine', 'user', '내 업무', <span className="n mono">{rows.filter((x) => isTodo(x) && toMe(x, me)).length}</span>)}
+            {tab('list', 'list', '요청 목록', <span className="n mono">{nOpen}</span>)}
+            {tab('schedule', 'calendar', '일정표')}
+            {me.isAdmin && tab('archive', 'folder', '문서 보관')}
+          </nav>
+          <button type="button" className="btn primary ask-btn" onClick={() => openCompose()}><Icon name="plus" size={18} />업무 요청하기</button>
+        </div>
+      </div>
 
       <div className="wrap">
         {askPush && (
@@ -378,7 +409,8 @@ export default function DeskApp() {
             <Icon name="bell" size={20} />
             <div>
               <b>알림을 켜 두세요</b>
-              <span>{me.isAdmin ? '새 요청 · 요청 수정 · 수정 요청이 오면 바로 알려 드려요.' : '내 요청의 상태가 바뀌거나 완성본이 올라오면 바로 알려 드려요.'} 창을 닫아 둬도 윈도우 알림으로 와요.</span>
+              <span>{me.isAdmin ? '새 요청이나 수정 요청이 오면 바로 알려 드려요.' : '상태가 바뀌거나 완성본이 올라오면 바로 알려 드려요.'}</span>
+              <span className="hint-long">창을 닫아도 윈도우 알림으로 와요.</span>
             </div>
             <button type="button" className="btn primary sm" onClick={() => togglePush(true)}>알림 켜기</button>
             <button type="button" className="btn ghost sm" onClick={() => { setAskPush(false); store.set(ASK_KEY, me.uid); }}>나중에</button>
@@ -386,40 +418,30 @@ export default function DeskApp() {
         )}
         <div className="banner" hidden={!banner}>{banner}</div>
         <main>
-          {view === 'feed' && <FeedView key={'f' + home} rows={rows} roster={data.roster} me={me} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} onZoom={setZoom} toast={toast} onChanged={() => refresh(true)} />}
-          {view === 'mine' && <MyWorkView key={'m' + home} rows={rows} me={me} loaded={data.loaded} onOpen={openDrawer} go={go} />}
-          {view === 'list' && <ListView key={'l' + home} rows={rows} loaded={data.loaded} pipeFilter={pipeFilter} setPipeFilter={setPipeFilter} onOpen={openDrawer} go={go} />}
+          {view === 'feed' && <FeedView key={'f' + home} rows={rows} roster={data.roster} me={me} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} toast={toast} onChanged={() => refresh(true)} />}
+          {view === 'mine' && <MyWorkView key={'m' + home} rows={rows} me={me} loaded={data.loaded} onOpen={openDrawer} />}
+          {view === 'list' && <ListView key={'l' + home} rows={rows} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} />}
           {view === 'schedule' && <ScheduleView key={'s' + home} rows={rows} onOpen={openDrawer} />}
           {view === 'archive' && me.isAdmin && <ArchiveView key={'a' + home} rows={rows} onOpen={openDrawer} onExport={onExport} />}
           {view === 'report' && me.report && <ReportView key={'r' + home} onOpen={openDrawer} />}
         </main>
       </div>
 
-      {/* 요청서 작성 팝업 — 닫아도 내용이 남게 늘 그려 두고 숨김 */}
+      {/* 업무 요청하기 팝업 — 닫아도 내용이 남게 늘 그려 두고 숨김 */}
       <div className="overlay" hidden={!compose} onClick={(e) => { if (e.target === e.currentTarget) closeCompose(); }}>
-        <div className="drawer form-pop" role="dialog" aria-modal="true" aria-label={editing ? '요청 수정' : '새 요청'}>
-          <div className="dh-bar">
-            <b>{editing ? '요청 수정' : '새 요청'}</b>
-            <button type="button" className="btn ghost icon-btn" aria-label="닫기" onClick={closeCompose}><Icon name="close" size={18} /></button>
-          </div>
-          <div className="form-pop-body">
-            <RequestForm
-              active={!!compose}
-              forceMode={compose}
-              me={me}
-              roster={data.roster}
-              editing={editing}
-              onCancelEdit={cancelEdit}
-              onEditSaved={editSaved}
-              onSubmitted={() => refresh(true)}
-              toast={toast}
-              setBanner={setBanner}
-              onZoom={setZoom}
-              go={goFromForm}
-              home={home}
-            />
-          </div>
-        </div>
+        <Compose
+          compose={compose}
+          me={me}
+          roster={data.roster}
+          editing={editing}
+          onClose={closeCompose}
+          onCancelEdit={cancelEdit}
+          onEditSaved={editSaved}
+          onSubmitted={() => refresh(true)}
+          onOpen={openSent}
+          toast={toast}
+          onZoom={setZoom}
+        />
       </div>
 
       {(openRow || panel === 'users') && (
@@ -453,6 +475,7 @@ export default function DeskApp() {
           </div>
         </div>
       )}
+      {guide && <GuideModal me={me} rows={rows} onClose={() => setGuide(false)} onOpen={openDrawer} />}
       {alert && <AlertBox title={alert.title} msg={alert.msg} onClose={() => setAlert(null)} />}
       <Lightbox src={zoom} onClose={() => setZoom(null)} toast={toast} />
       <Toast msg={toastMsg} />

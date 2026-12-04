@@ -10,16 +10,13 @@ import { Icon, RefImg } from './ui';
 import ResultsPanel from './ResultsPanel';
 import { Avatar } from './FeedView';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
-import { canHideEvent } from '@/lib/shared/history';
+import { canHideEvent, describeEvent, isBig } from '@/lib/shared/history';
 import { REV_STATES, revLabel, revIndex } from '@/lib/shared/revs';
 import { teamColor, teamsOf } from '@/lib/shared/constants';
 import { api } from '@/lib/client/api';
-import { LEAD } from '@/lib/shared/constants';
 import { MAX_POST_FILES } from '@/lib/shared/files';
 import { useAttach, droppedFiles, busyText, FileRows, FileList } from './Attach';
-import { formOf } from '@/lib/shared/forms';
-import { fmt, fmtKst, fmtMeet, bizBetween } from '@/lib/shared/dates';
-import { statusLabel } from '@/lib/shared/model';
+import { fmtKst, bizBetween } from '@/lib/shared/dates';
 import { catsFor, catLabel, isRevCat, TALK } from '@/lib/shared/posts';
 
 const MAX_IMG = 10;
@@ -226,7 +223,7 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
   const nameOf = (id) => { const p = roster.find((x) => x.id === id); return p ? `${p.name} ${p.title}` : ''; };
   const rev = isRevCat(cat);
   if (doneMode && !me.isAdmin) return null;
-  if (revMode && !doneMode && !canRev) return <p className="hint qc-no">{closed ? '철회·취소된 요청에는 수정 요청을 남길 수 없어요.' : `수정 요청은 요청자(${r.name})와 담당 팀만 남길 수 있어요. 의견은 ‘댓글’ 탭에 남겨 주세요.`}</p>;
+  if (revMode && !doneMode && !canRev) return <p className="hint qc-no">{closed ? '철회 · 취소된 요청에는 수정 요청을 남길 수 없어요.' : `수정 요청은 요청자(${r.name})와 담당 팀만 남길 수 있어요.\n의견은 ‘댓글’ 탭에 남겨 주세요.`}</p>;
 
   const shown = rounds?.length ? rounds : hasRes && r.results?.thumbs?.length ? [{ n: r.results.round, imgs: r.results.thumbs }] : [];
   const curRound = shown.find((g) => g.n === pick) || shown[0];
@@ -278,7 +275,7 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
   if (revMode) return (
     <div className={'qc on qc-rev' + (doneMode ? ' qc-done' : '')} ref={boxRef} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const files = droppedFiles(e.dataTransfer, toast); if (files.length) { e.preventDefault(); at.add(files); } }}>
       <div className="qc-title"><Icon name={doneMode ? 'check' : 'flag'} size={16} />{doneMode ? '고친 곳 알리기 (완료 보고)' : '새 수정 요청 남기기'}</div>
-      <div className="qc-step"><b>1</b><span>{doneMode ? '고친 곳을 이미지 위에 표시해 주세요' : '고칠 곳을 이미지 위에 표시해 주세요'}</span><small>{doneMode ? '고친 화면을 캡처해 붙여 넣거나(Ctrl+V) 올린 완성본을 누르면 바로 표시 화면이 열려요' : shown.length ? '완성본을 누르거나, 캡처를 붙여 넣으면(Ctrl+V) 바로 표시 화면이 열려요' : '화면을 캡처해 붙여 넣으면(Ctrl+V) 바로 표시 화면이 열려요'}</small></div>
+      <div className="qc-step"><b>1</b><span>{doneMode ? '고친 곳을 이미지 위에 표시해 주세요' : '고칠 곳을 이미지 위에 표시해 주세요'}</span><small className="hint-long">{doneMode ? (shown.length ? '고친 화면을 붙여 넣거나(Ctrl+V), 완성본을 눌러 주세요' : '고친 화면을 캡처해 붙여 넣어 주세요(Ctrl+V)') : shown.length ? '완성본을 누르거나, 캡처를 붙여 넣어 주세요(Ctrl+V)' : '화면을 캡처해 붙여 넣어 주세요(Ctrl+V)'}</small></div>
       {shown.length > 1 && (
         <div className="qc-chips" role="group" aria-label="완성본 차수">
           <span className="qc-k">완성본</span>
@@ -319,8 +316,8 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
       </div>
       {fileRows}
       {marksBox}
-      <div className="qc-step"><b>2</b><span>덧붙일 말</span><small>{marks.length ? '선택 — 표시만 해도 보낼 수 있어요' : '이미지 없이 글로만 남겨도 돼요'}</small></div>
-      {textArea(doneMode ? '예: 메인 배너 문구 고쳐서 사이트에 반영했어요. 확인 부탁드려요. (선택)' : marks.length ? '전체적으로 바랄 점이 있으면 적어 주세요 (선택)' : '어디를 어떻게 고치면 되는지 적어 주세요. 예: 메인 배너 문구 ‘겨울엔요기보’ → ‘겨울엔 요기보’', 2)}
+      <div className="qc-step"><b>2</b><span>덧붙일 말</span><small className="hint-long">{marks.length ? '안 적어도 돼요' : '이미지 없이 글로만 남겨도 돼요'}</small></div>
+      {textArea(doneMode ? '예) 메인 배너 문구를 고쳐서 사이트에 올렸어요. 확인 부탁드려요.' : marks.length ? '전체적으로 바랄 점이 있으면 적어 주세요 (선택)' : '어디를 어떻게 고치면 되는지 적어 주세요.\n예) 메인 배너 문구 ‘겨울엔요기보’ → ‘겨울엔 요기보’', 2)}
       {!doneMode && allowed.length > 1 && (
         <div className="qc-chips" role="group" aria-label="종류">
           <span className="qc-k">종류</span>
@@ -342,7 +339,7 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
     <div className={'qc' + (expanded ? ' on' : '')} ref={boxRef}>
       <div className="qc-line">
         <Avatar name={me.label} color={me.staff ? '#3FA6D3' : '#8B95A1'} size={40} />
-        {textArea(cat === TALK ? '댓글을 입력해 주세요 (Ctrl+Enter 로 보내기)' : rev ? '어디를 어떻게 고치면 되는지 적어 주세요. 캡처를 붙이면(Ctrl+V) 그 위에 위치도 표시할 수 있어요.' : cat === 'done' ? '예: A 수정 완료해서 사이트에 올렸어요. 확인 부탁드려요.' : cat === 'sku' ? '예: YB-MAX-01 (블루), YB-MAX-02 (그레이)' : '내용을 적어 주세요. 캡처는 Ctrl+V 로 붙여 넣을 수 있어요.', expanded ? 3 : 1)}
+        {textArea(cat === TALK ? '댓글을 입력해 주세요 (Ctrl+Enter 로 보내기)' : rev ? '어디를 어떻게 고치면 되는지 적어 주세요.\n캡처를 붙이면(Ctrl+V) 그 위에 위치도 표시할 수 있어요.' : cat === 'done' ? '예) 배너를 고쳐서 사이트에 올렸어요. 확인 부탁드려요.' : cat === 'sku' ? '예) YB-MAX-01 (블루), YB-MAX-02 (그레이)' : '내용을 적어 주세요.\n캡처는 Ctrl+V 로 붙여 넣을 수 있어요.', expanded ? 3 : 1)}
       </div>
       {expanded && (
         <div className="qc-form">
@@ -376,7 +373,7 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
           )}
           {fileRows}
           {marksBox}
-          {rev && !marks.length && r.results?.round > 0 && <p className="hint qc-tip">‘수정 요청’ 탭에서 완성본 이미지를 누르면 고칠 곳을 바로 표시할 수 있어요.</p>}
+          {rev && !marks.length && r.results?.round > 0 && <p className="hint qc-tip hint-long">‘수정 요청’ 탭에서 완성본을 누르면 고칠 곳을 바로 표시할 수 있어요.</p>}
           {editor}
           {fileInput}
           {toLine}
@@ -577,7 +574,7 @@ function RevFlow({ r, p, me, reload, toast }) {
       <ol className="rv-steps" aria-label="수정 요청 단계">
         {REV_STATES.map((x, i) => <li key={x.k} className={i < at || cur === 'ok' ? 'done' : i === at && cur !== 'again' ? 'now' : ''}><span className="rv-dot" />{x.label}{x.k === 'done' && p.rsRound ? ` (${p.rsRound}차본)` : ''}</li>)}
       </ol>
-      {cur === 'again' && <p className="rv-again">재수정 요청으로 이어졌어요 — 아래 글에서 진행해요.</p>}
+      {cur === 'again' && <p className="rv-again">다시 수정 요청을 했어요. 아래 글에서 이어져요.</p>}
       {!!p.stateLog?.length && (
         <ul className="rv-log">
           {p.stateLog.map((x, i) => <li key={i}><b>{revLabel(x.to)}{x.round ? ` · ${x.round}차본` : ''}</b><span>{`${x.byName} · ${fmtKst(x.at)}`}</span></li>)}
@@ -607,7 +604,7 @@ function RevFlow({ r, p, me, reload, toast }) {
       )}
       {again && (
         <div className="re-box rv-again-box">
-          <textarea value={text} placeholder="무엇을 다시 고치면 되는지 적어 주세요 — 이 수정 요청에 이어 붙어요" aria-label="다시 수정 요청" onChange={(e) => setText(e.target.value)} />
+          <textarea value={text} placeholder="무엇을 다시 고치면 되는지 적어 주세요." aria-label="다시 수정 요청" onChange={(e) => setText(e.target.value)} />
           <div className="po-acts">
             <button type="button" className="btn ghost sm" onClick={() => setAgain(false)}>취소</button>
             <button type="button" className="btn primary sm" disabled={busy === 'again'} onClick={sendAgain}>{busy === 'again' ? '보내는 중…' : '다시 수정 요청 보내기'}</button>
@@ -626,68 +623,30 @@ export function Talk({ r, s, me, roster, toast, onZoom, onChanged, act, ask, wit
   const all = data?.posts || [];
   const posts = only === 'rev' ? all.filter((p) => p.rev).reverse() : only === 'done' ? all.filter((p) => p.cat === 'done').reverse() : only === 'talk' ? all.filter((p) => !p.rev && p.cat !== 'done') : all;
   const sum = data?.summary;
-  const empty = only === 'done' ? (me.isAdmin ? '' : '아직 완료 보고가 없어요.') : only === 'rev' ? '아직 수정 요청이 없어요.' : only === 'talk' ? '아직 댓글이 없어요. 궁금한 점이나 보낼 자료를 아래에 남겨 주세요.' : '아직 댓글이 없어요. 아래에 댓글을 남기거나, 항목에서 [수정 요청]을 골라 고칠 곳을 알려 주세요.';
+  const empty = only === 'done' ? (me.isAdmin ? '' : '아직 완료 보고가 없어요.') : only === 'rev' ? '아직 수정 요청이 없어요.' : only === 'talk' ? '아직 댓글이 없어요.\n궁금한 점이나 보낼 자료를 아래에 남겨 주세요.' : '아직 댓글이 없어요.\n아래에 남겨 주세요.';
+  // 쓰는 칸 자리: 담당 팀의 '수정 요청' 탭은 받은 요청부터 보이게 아래에, 요청자는 위에
+  const listFirst = only === 'rev' && me.isAdmin && !r.mine && posts.length > 0;
+  const top = only === 'done' || (only === 'rev' && !listFirst);
   const composer = <Composer key={r.id + (only || '')} r={r} s={s} me={me} roster={roster} toast={toast} onZoom={onZoom} onPosted={reload} ask={ask} mode={only} />;
   return (
     <>
       {withResults && s !== 'withdrawn' && <ResultsPanel r={r} s={s} me={me} toast={toast} onZoom={onZoom} onChanged={onChanged} />}
       <div className="dsec talk">
-        {(only === 'rev' || only === 'done') && composer}
-        {only !== 'talk' && sum?.revTotal > 0 && <p className="po-sum">{`수정·보완 요청 ${sum.revTotal}회 · ${Object.entries(sum.revBy).map(([n, c]) => `${n} ${c}`).join(' · ')}`}</p>}
+        {top && composer}
+        {only !== 'talk' && sum?.revTotal > 0 && <p className="po-sum">{`수정 · 보완 요청 ${sum.revTotal}번 · ${Object.entries(sum.revBy).map(([n, c]) => `${n} ${c}`).join(' · ')}`}</p>}
         {data && !posts.length && empty && <p className="hint talk-empty">{empty}</p>}
         {posts.length > 0 && <ol className="po-list">{posts.map((p) => <Post key={p.id} r={r} p={p} me={me} reload={reload} toast={toast} onZoom={onZoom} />)}</ol>}
-        {only !== 'rev' && only !== 'done' && composer}
+        {!top && composer}
       </div>
     </>
   );
 }
 
 /* ---------- 탭: 진행 이력 (큰 일만) ---------- */
-const BIG_EDIT = new Set(['live', 'draft', 'team', 'title', 'name']);
-function describe(e, r) {
-  const cfg = formOf(r.team);
-  const d = e.data || {};
-  const change = (c) => {
-    if (c.k === 'status') return `상태 ${statusLabel(c.from)} → ${statusLabel(c.to)}`;
-    if (c.k === 'designer') return `담당자 ${c.from || '미배정'} → ${c.to || '미배정'}`;
-    if (c.k === 'meeting') return c.to ? `미팅 ${fmtMeet(c.to)}` : '미팅 취소';
-    if (c.k === 'note') return c.to ? `메모: ${c.to.length > 60 ? c.to.slice(0, 60) + '…' : c.to}` : '메모 지움';
-    if (['draft', 'live', 'start'].includes(c.k)) {
-      const left = c.k === 'live' && c.to && c.left != null && c.left >= 0 ? ` (그때 남은 영업일 ${c.left}일)` : '';
-      return `${c.label} ${c.from ? fmt(c.from) : '미정'} → ${c.to ? fmt(c.to) : '미정'}${left}`;
-    }
-    return `${c.label}: ${c.from || '없음'} → ${c.to || '없음'}`;
-  };
-  switch (e.type) {
-    case 'create': {
-      const lead = d.lead ?? null;
-      return { title: d.proxy ? `요청 접수 (${d.for} 대신 등록)` : '요청 접수', lines: [d.live ? `희망 ${cfg.live.short} ${fmt(d.live)} · 작업 기간 영업일 ${lead ?? '?'}일` : ''], warn: lead != null && lead < LEAD, flag: '기본 기간보다 짧음', ic: 'clipboard' };
-    }
-    case 'edit': {
-      const ch = d.changes || [];
-      const big = ch.filter((c) => BIG_EDIT.has(c.k));
-      const rest = ch.filter((c) => !BIG_EDIT.has(c.k));
-      return {
-        title: '요청서 수정', ic: 'pencil',
-        lines: [...big.map(change), rest.length ? `그 밖에 ${rest.slice(0, 2).map((c) => c.label).join(', ')}${rest.length > 2 ? ` 등 ${rest.length}개` : ''} 수정` : ''],
-        warn: ch.some((c) => c.k === 'live' && c.from && c.to && c.to < c.from), flag: '일정 앞당김',
-      };
-    }
-    case 'withdraw': return { title: '요청 철회', lines: [], ic: 'close' };
-    case 'review': return d.auto ? { title: '다시 진행중', lines: [d.auto], ic: 'flag', rev: true } : { title: '담당 팀 처리', lines: (d.changes || []).map(change), ic: 'check' };
-    case 'results': return { title: `${d.round}차 완성본`, lines: [d.added ? `파일 ${d.added}개` : ''], ic: 'image', ok: true };
-    case 'post': return { title: `${catLabel(d.cat)}${d.n ? ` · ${d.n}번째` : ''}${d.marks ? ` · 위치 ${d.marks}곳` : ''}`, lines: [d.text ? `“${d.text}”` : ''], ic: 'flag', rev: true };
-    case 'rev_state': return { title: `수정 요청 ${d.n}번째 · ${revLabel(d.to)}${d.round ? ` (${d.round}차본)` : ''}`, lines: [d.text ? `“${d.text}”` : '', d.to === 'again' ? `→ ${d.next}번째 수정 요청으로 이어짐` : ''], ic: d.to === 'ok' || d.to === 'done' ? 'check' : 'flag', ok: d.to === 'ok', rev: d.to !== 'ok' };
-    case 'confirm': return { title: d.proxy ? '확인 완료 (담당 팀이 대신)' : '요청자 확인 완료', lines: [`${d.round ? d.round + '차 완성본' : '결과'} 확인 → 완료`], ic: 'check', ok: true };
-    default: return null;
-  }
-}
-const isBig = (e) => ['create', 'edit', 'withdraw', 'review', 'results', 'rev_state', 'confirm'].includes(e.type) || (e.type === 'post' && isRevCat(e.data?.cat));
-
 export function HistoryTab({ r, act, me, toast }) {
   const { data, err } = act;
   async function hide(e) {
-    if (!window.confirm('이 기록을 지울까요?\n기록 줄만 지워지고, 지금 상태 · 진행률 값은 그대로예요.')) return;
+    if (!window.confirm('이 기록을 지울까요?\n기록만 지워지고, 지금 상태와 진행률은 그대로예요.')) return;
     try { await api(`/api/requests/${r.id}/events/${e.id}`, { method: 'DELETE' }); toast?.('기록을 지웠어요.'); await act.load(); }
     catch (x) { toast?.(x?.message || '지우지 못했어요.'); }
   }
@@ -701,7 +660,7 @@ export function HistoryTab({ r, act, me, toast }) {
       {data && (
         <ol className="tl">
           {events.map((e) => {
-            const v = describe(e, r);
+            const v = describeEvent(e, r);
             if (!v) return null;
             return (
               <li key={e.id} className={(v.warn ? 'warn ' : '') + (v.ok ? 'ok ' : '') + (v.rev ? 'rev' : '')}>
@@ -717,7 +676,7 @@ export function HistoryTab({ r, act, me, toast }) {
           })}
         </ol>
       )}
-      {legacy && <p className="hint" style={{ margin: '10px 0 0' }}>진행 이력 기능(2026-12-01) 전에 접수된 요청이라, 그 전의 변경 내용은 여기에 없어요.</p>}
+      {legacy && <p className="hint" style={{ margin: '10px 0 0' }}>{'2026-12-01 전에 보낸 요청이에요.\n그 전에 바뀐 내용은 기록에 없어요.'}</p>}
     </div>
   );
 }

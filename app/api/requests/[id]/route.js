@@ -2,7 +2,7 @@ import { after } from 'next/server';
 import { getDb, nowIso } from '@/lib/server/db';
 import { getSession, json, fail, handle } from '@/lib/server/auth';
 import { cleanRequest, cleanQuick, isInvalid, attachFiles, fileInfos, removeRequestFiles, publicRequest, writeRequestDoc } from '@/lib/server/requests';
-import { statusOf } from '@/lib/shared/model';
+import { statusOf, stageOf } from '@/lib/shared/model';
 import { pickFolder, ensureRequestFolders } from '@/lib/server/storage';
 import { findPerson } from '@/lib/server/users';
 import { logEvent, diffRequest } from '@/lib/server/events';
@@ -29,7 +29,7 @@ export const PATCH = handle(async (req, { params }) => {
       const owner = r.ownerId ? await db.collection('users').findOne({ _id: r.ownerId }, { projection: { email: 1, pwHash: 1 } }) : null;
       if (!session.isAdmin || (owner?.email && owner?.pwHash)) return fail('forbidden', '확인 완료는 업무를 요청한 사람이 눌러요. 요청자 화면의 ‘확인할 일’에 떠 있어요.', 403);
     }
-    if (s === 'withdrawn' || s === 'cancel') return fail('invalid', '철회·취소된 요청이에요.');
+    if (s === 'withdrawn' || s === 'cancel') return fail('invalid', '철회 · 취소된 요청이에요.');
     if (r.confirmedAt) return fail('invalid', '이미 확인 완료한 요청이에요.');
     const v = r.revs || {};
     if ((v.open || 0) + (v.doing || 0) + (v.done || 0) > 0) return fail('invalid', '아직 끝나지 않은 수정 요청이 있어요. 반영된 수정 요청은 [확인 완료] 또는 [다시 수정 요청]을 먼저 눌러 주세요.');
@@ -42,7 +42,7 @@ export const PATCH = handle(async (req, { params }) => {
     const from = LEGACY[rv?.status] || rv?.status || 'review';
     if (from !== 'done') {
       await db.collection('reviews').updateOne({ _id: id }, { $set: { status: 'done', updatedAt: now } }, { upsert: true });
-      await logEvent(db, id, 'review', session, { changes: [{ k: 'status', label: '상태', from, to: 'done' }], auto: '요청자 확인 완료 → 완료' });
+      await logEvent(db, id, 'review', session, { changes: [{ k: 'status', label: '상태', from, to: 'done', fromSt: stageOf(r, rv), toSt: 'done' }], auto: '요청자 확인 완료 → 완료' });
     }
     const send = await notifyTeam(db, r, 'confirm', session.uid, { eventId: String(ev._id), from: session.label, round });
     if (send) after(send);
@@ -52,7 +52,7 @@ export const PATCH = handle(async (req, { params }) => {
 
   if (body.action === 'withdraw') {
     if (!mine) return fail('forbidden', '본인이 쓴 요청서만 철회할 수 있어요.', 403);
-    if (!['review', 'hold'].includes(s)) return fail('forbidden', '검토중·보류 상태에서만 철회할 수 있어요.', 403);
+    if (!['review', 'hold'].includes(s)) return fail('forbidden', '작업을 시작하기 전(요청 · 예정)이거나 보류일 때만 철회할 수 있어요.', 403);
     const now = nowIso();
     await db.collection('requests').updateOne({ _id: id }, { $set: { withdrawn: true, withdrawnAt: now, updatedAt: now } });
     const ev = await logEvent(db, id, 'withdraw', session);
@@ -65,9 +65,9 @@ export const PATCH = handle(async (req, { params }) => {
   if (body.action === 'edit') {
     if (s === 'withdrawn') return fail('forbidden', '철회된 요청서는 수정할 수 없어요.', 403);
     if (!session.isAdmin && !mine) return fail('forbidden', '이 요청서를 수정할 권한이 없어요. 본인이 쓴 요청서만 수정할 수 있어요.', 403);
-    if (!session.isAdmin && s === 'progress') return fail('forbidden', '진행 중에는 요청서 대신 상세 화면의 ‘전달 사항’에 ‘수정 요청’으로 남겨 주세요.', 403);
-    if (!session.isAdmin && s === 'done') return fail('forbidden', '완료된 요청이에요. 완성본에서 고칠 점은 상세 화면의 ‘전달 사항’에 ‘수정 요청’으로, 추가 작업은 새 요청서로 남겨 주세요.', 403);
-    if (!session.isAdmin && s === 'cancel') return fail('forbidden', '취소된 요청이에요. 다시 진행하려면 새 요청서로 남겨 주세요.', 403);
+    if (!session.isAdmin && s === 'progress') return fail('forbidden', '작업이 시작된 요청이에요. 고칠 점은 ‘수정 요청’ 탭에 남겨 주세요.', 403);
+    if (!session.isAdmin && s === 'done') return fail('forbidden', '완료된 요청이에요. 고칠 점은 ‘수정 요청’ 탭에, 추가 작업은 새 요청으로 남겨 주세요.', 403);
+    if (!session.isAdmin && s === 'cancel') return fail('forbidden', '취소된 요청이에요. 다시 진행하려면 새 요청으로 남겨 주세요.', 403);
     const input = { ...(body.data || {}) };
     if (!session.isAdmin) { input.dept = r.dept; input.name = r.name; } // 요청자 칸은 본인 그대로 (바꿀 수 있는 건 담당 팀만)
     let d;

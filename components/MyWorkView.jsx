@@ -1,44 +1,70 @@
 'use client';
-/* 내 업무 (2026-12-02, 사용자: "요청자는 내가 요청한 업무의 일정만 따로, 디자인팀은 나에게 요청한 업무를 몰아서")
-   - 요청자: 내가 요청한 업무 / 담당 팀: 나에게 요청한 업무 ↔ 내가 요청한 업무
-   - 목록 또는 일정(달력)으로 */
+/* 내 업무 — 담당 팀(디자인 · VMD · 개발)만 보이는 화면 (2026-12-04 피드백)
+   - 우리 팀에 온 요청만. 협업 요청은 함께하는 팀에도 보임. 마스터는 모든 팀(팀을 골라 볼 수 있음)
+   - 상태 6칸(요청 · 예정 · 진행 · 검토 · 완료 · 보류)이 곧 거르개: 누르면 그 상태만, 다시 누르면 전체
+   - 아무것도 안 고르면 '지금 할 일' = 요청 → 예정 → 진행 → 검토 순서로 묶어 보임 */
 import { useState } from 'react';
-import ListView from './ListView';
-import ScheduleView from './ScheduleView';
-import { isDropped, isOpenStatus } from '@/lib/shared/model';
+import { Icon } from './ui';
+import RequestRow, { RowHead } from './RequestRow';
+import { STAGES, TEAMS, stageGroup, teamColor } from '@/lib/shared/constants';
+import { isOpenStatus } from '@/lib/shared/model';
 
-/* 나에게 요청한 업무: 담당자가 나(처리에서 정한 사람 > 요청 때 팀 담당), 담당자가 비어 있으면 내 팀 요청,
-   협업 요청이면 함께하는 팀도. 마스터는 전부 */
-export const toMe = (x, me) => (me.staff === '전체' ? true : (x.who ? x.who === me.name : x.team === me.staff) || (x.teams || []).slice(1).includes(me.staff));
+/* 나에게 온 업무: 우리 팀이 받은 요청(함께하는 팀 포함) + 담당자가 나인 요청. 마스터는 전부 */
+export const toMe = (x, me) => me.staff === '전체' || (x.teams || []).includes(me.staff) || (!!x.who && x.who === me.name);
+/* 탭 숫자 = 끝나지 않은 업무 (보류 빼고) */
+export const isTodo = (x) => isOpenStatus(x.s) && x.s !== 'hold';
 
-export default function MyWorkView({ rows, me, loaded, onOpen, go }) {
-  const [who, setWho] = useState(me.isAdmin ? 'to' : 'by');
-  const [mode, setMode] = useState('list');
-  const [pipe, setPipe] = useState('');
-  const mineTo = rows.filter((x) => toMe(x, me));
-  const mineBy = rows.filter((x) => x.r.mine);
-  const list = who === 'to' ? mineTo : mineBy;
-  const live = list.filter((x) => !isDropped(x.s));
-  const cnt = (k) => live.filter((x) => x.s === k).length;
+const byLive = (a, b) => (a.live || '9').localeCompare(b.live || '9');
+const byRecent = (a, b) => (b.r.updatedAt || b.r.createdAt || '').localeCompare(a.r.updatedAt || a.r.createdAt || '');
+
+export default function MyWorkView({ rows, me, loaded, onOpen }) {
+  const [pick, setPick] = useState(''); // '' = 지금 할 일(끝나지 않은 것)
+  const [team, setTeam] = useState(''); // 마스터만 고름
+  const mine = rows.filter((x) => toMe(x, me) && (!team || (x.teams || []).includes(team)));
+  const groups = STAGES.map((s) => ({ ...s, list: mine.filter((x) => stageGroup(x.st) === s.k).sort(s.k === 'done' || s.k === 'hold' ? byRecent : byLive) }));
+  const shown = groups.filter((g) => (pick ? g.k === pick : g.k !== 'done' && g.k !== 'hold')).filter((g) => g.list.length);
+  const rest = groups.filter((g) => !pick && (g.k === 'done' || g.k === 'hold') && g.list.length);
 
   return (
     <section className="mywork">
-      <div className="mw-top">
-        <div className="seg" role="group" aria-label="누구의 업무">
-          {me.isAdmin && <button type="button" aria-pressed={who === 'to'} onClick={() => setWho('to')}>{`나에게 요청한 업무 ${mineTo.filter((x) => isOpenStatus(x.s)).length}`}</button>}
-          <button type="button" aria-pressed={who === 'by'} onClick={() => setWho('by')}>{`내가 요청한 업무 ${mineBy.filter((x) => isOpenStatus(x.s)).length}`}</button>
+      {me.staff === '전체' && (
+        <div className="mw-teams fchips" role="group" aria-label="팀">
+          {[['', '모든 팀'], ...TEAMS.map((t) => [t.k, t.k])].map(([k, l]) => (
+            <button key={k || 'all'} type="button" aria-pressed={team === k} onClick={() => setTeam(k)}>{k && <i className="tdot" style={{ '--c': teamColor(k) }} />}{l}</button>
+          ))}
         </div>
-        <div className="mw-sum">
-          <span>{`검토중 ${cnt('review')}`}</span><span>{`진행중 ${cnt('progress')}`}</span><span>{`보류 ${cnt('hold')}`}</span><span>{`완료 ${cnt('done')}`}</span>
-        </div>
-        <div className="seg" role="group" aria-label="보기">
-          <button type="button" aria-pressed={mode === 'list'} onClick={() => setMode('list')}>목록</button>
-          <button type="button" aria-pressed={mode === 'cal'} onClick={() => setMode('cal')}>일정</button>
-        </div>
+      )}
+      <div className="mw-stages" role="group" aria-label="상태별로 보기">
+        {groups.map((g) => (
+          <button key={g.k} type="button" className={'mw-st' + (g.list.length ? '' : ' zero')} style={{ '--c': `var(--s-${g.k})` }} aria-pressed={pick === g.k} title={g.desc} onClick={() => setPick(pick === g.k ? '' : g.k)}>
+            <span className="k"><Icon name={g.icon} size={16} />{g.label}</span>
+            <b className="mono">{g.list.length}</b>
+          </button>
+        ))}
       </div>
-      {mode === 'list'
-        ? <ListView key={who} rows={list} loaded={loaded} pipeFilter={pipe} setPipeFilter={setPipe} onOpen={onOpen} go={go} />
-        : <ScheduleView key={who + 'c'} rows={list} onOpen={onOpen} />}
+
+      {!shown.length ? (
+        <div className="rows">
+          <div className="empty">
+            <Icon name="check" size={28} cls="hero" />
+            <b>{!loaded ? '불러오는 중이에요' : pick ? `‘${STAGES.find((s) => s.k === pick).label}’ 상태인 업무가 없어요` : '지금 할 일이 없어요'}</b>
+            {loaded && (pick ? '위에서 다른 상태를 눌러 보세요.' : '새 요청이 오면 알림으로 알려 드려요.')}
+          </div>
+        </div>
+      ) : shown.map((g) => (
+        <section key={g.k} className="mw-group" style={{ '--c': `var(--s-${g.k})` }} aria-label={`${g.label} ${g.list.length}건`}>
+          <h3><Icon name={g.icon} size={18} />{g.label}<span className="mono">{g.list.length}</span><small>{g.desc}</small></h3>
+          <div className="rows">
+            <RowHead />
+            {g.list.map((x) => <RequestRow key={x.r.id} x={x} onOpen={onOpen} />)}
+          </div>
+        </section>
+      ))}
+      {rest.length > 0 && (
+        <p className="gnote mw-rest">
+          {rest.map((g) => <button key={g.k} type="button" className="linkbtn" onClick={() => setPick(g.k)}>{`${g.label} ${g.list.length}건 보기`}</button>)}
+        </p>
+      )}
     </section>
   );
 }

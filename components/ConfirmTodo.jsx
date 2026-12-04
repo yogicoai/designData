@@ -3,7 +3,7 @@
    사용자: "요청을 완료 처리 안 한 건은 (피드백 이후) 완료 처리 안 한 게 있다는 걸 접속할 때마다 퀵메뉴 쪽에서 팝업으로 계속 노출 — 1차 · 2차 확인까지"
    내가 요청한 업무 중 담당 팀이 완성본 · 완료 보고 · 수정 반영을 보냈는데 아직 [확인 완료]를 안 누른 것 (needsConfirm).
    - 접속할 때마다(페이지를 새로 열 때) 한 번 자동으로 펼침 · 새 항목이 생기면(2차 완성본 등) 다시 펼침 · 닫으면 칩만 남음
-   - 요청서 작성 · 요청 상세가 열려 있을 땐 기다렸다가 닫힌 뒤에 펼침
+   - 요청서 작성 · 요청 상세 · 사용 방법 창이 열려 있을 땐 기다렸다가 닫힌 뒤에 펼침
    - [확인 완료]는 바로 누를 수 있음 · 반영된 수정 요청은 요청을 열어 수정 요청마다 확인 */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './ui';
@@ -17,7 +17,7 @@ const keyOf = (id, n) => `${id}:${n.k}:${n.round ?? n.n ?? ''}`;
 export default function ConfirmTodo({ rows, loaded, hold, onOpen, toast, onChanged }) {
   const items = useMemo(() => rows
     .filter((x) => x.r.mine)
-    .map((x) => ({ x, n: needsConfirm(x.r, x.s) }))
+    .map((x) => ({ x, n: needsConfirm(x.r, x.s, x.rv) }))
     .filter((y) => y.n)
     .sort((a, b) => (b.x.r.updatedAt || '').localeCompare(a.x.r.updatedAt || '')), [rows]);
   const [open, setOpen] = useState(false);
@@ -42,6 +42,13 @@ export default function ConfirmTodo({ rows, loaded, hold, onOpen, toast, onChang
     later.current = false;
     if (items.length) setOpen(true);
   }, [hold, items.length]);
+  // 펼치자마자 다른 창이 덮으면(처음 들어올 때 사용 방법 창) 접어 두고 그 창이 닫힌 뒤에 다시 — 안 그러면 Esc 한 번에 둘 다 닫힘
+  useEffect(() => {
+    if (!hold || !open) return;
+    later.current = true;
+    setOpen(false);
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [hold]);
   useEffect(() => { if (!items.length) setOpen(false); }, [items.length]);
   useEffect(() => {
     if (!open) return;
@@ -80,7 +87,7 @@ export default function ConfirmTodo({ rows, loaded, hold, onOpen, toast, onChang
             <b>확인할 일 <span className="mono">{items.length}</span>건</b>
             <button type="button" className="btn ghost icon-btn" aria-label="닫기" onClick={() => setOpen(false)}><Icon name="close" size={16} /></button>
           </div>
-          <p className="todo-sub">담당 팀이 결과를 보냈어요. 보고 괜찮으면 [확인 완료]를 눌러 주세요 — 누르면 그 업무는 완료돼요. 고칠 곳이 있으면 열어서 수정 요청으로 남겨 주세요.</p>
+          <p className="todo-sub">{'담당 팀이 결과를 보냈어요.\n괜찮으면 [확인 완료]를 눌러 주세요. 그러면 업무가 끝나요.\n고칠 곳이 있으면 열어서 수정 요청을 남겨 주세요.'}</p>
           <ul className="todo-list">
             {items.map(({ x, n }) => {
               const when = [x.r.results?.at, x.r.reported?.at].filter(Boolean).sort().pop();

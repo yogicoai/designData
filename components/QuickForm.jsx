@@ -1,49 +1,69 @@
 'use client';
-/* 간단 요청 (2026-12-01) — 사이트 문구 수정 · 배너 교체 · 오류 수정처럼 작은 일.
+/* 간단 요청 (2026-12-01) — 사이트 문구 수정 · 배너 교체 · 오류 수정처럼 작은 일. 한 화면이면 끝남.
    팀 고르기 → 할 일 한두 줄(+ 캡처 붙여 넣기) → 언제까지 → 보내기. 'AI로 정리하기'를 누르면 제목 · 어디 · 지금 · 바꿀 것으로 나눠 주고,
-   빠진 걸 짧게 묻고, 큰 일이면 프로젝트 요청을 권함 (ANTHROPIC_API_KEY 가 있을 때만 버튼이 보임) */
+   빠진 걸 짧게 묻고, 큰 일이면 프로젝트 요청을 권함 (ANTHROPIC_API_KEY 가 있을 때만 버튼이 보임).
+   쓰던 내용은 이 브라우저에 임시 저장 (QUICK_KEY) */
 import { useEffect, useRef, useState } from 'react';
-import { Icon, RefImg, copyText } from './ui';
-import { shareText, requestUrl } from '@/lib/shared/model';
+import { Icon, RefImg } from './ui';
 import { api, deleteFile } from '@/lib/client/api';
+import { store, QUICK_KEY } from '@/lib/client/store';
 import { DEPTS, teamsOf } from '@/lib/shared/constants';
 import { useAttach, attachOf, droppedFiles, hasFiles, busyText, FileRows } from './Attach';
 import TeamPicker from './TeamPicker';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
-import { todayStr, parse, ymd, fmt } from '@/lib/shared/dates';
+import { todayStr, parse, ymd } from '@/lib/shared/dates';
 
 const plusDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
-const thisFriday = (s) => { const d = parse(s); const w = d.getDay(); d.setDate(d.getDate() + (w <= 5 ? 5 - w : 12 - w)); return ymd(d); };
+/* 날짜 바로 고르기: 오늘 · 내일 · 이번 주 금요일 (금요일이 오늘 · 내일이면 다음 주 금요일) */
+function quickDays(today) {
+  const w = parse(today).getDay();
+  const toFri = w <= 5 ? 5 - w : 12 - w;
+  return [['오늘', today], ['내일', plusDays(today, 1)], toFri < 2 ? ['다음 주 금요일', plusDays(today, toFri + 7)] : ['이번 주 금요일', plusDays(today, toFri)]];
+}
 const personLabel = (p) => `${p.name} ${p.title}`;
 
-export default function QuickForm({ active, me, roster, editing, onCancelEdit, onEditSaved, onSubmitted, onToProject, toast, setBanner, onZoom, go }) {
+export default function QuickForm({ active, me, roster, editing, onBack, onHas, onCancelEdit, onEditSaved, onSent, onToProject, toast, onZoom }) {
   const orig = editing?.orig;
-  const [teams, setTeams] = useState(() => (orig ? teamsOf(orig) : [])); // 두 팀까지 — 먼저 고른 팀이 주 담당
+  const saved = useRef(undefined);
+  if (saved.current === undefined) saved.current = editing ? null : store.get(QUICK_KEY);
+  const init = orig || saved.current;
+  const [teams, setTeams] = useState(() => (init ? teamsOf(init) : [])); // 두 팀까지 — 먼저 고른 팀이 주 담당
   const team = teams[0] || '';
   const [who, setWho] = useState(orig ? `${orig.dept}|${orig.name}` : `${me.dept}|${me.label}`);
-  const [text, setText] = useState(orig?.plan || '');
-  const [title, setTitle] = useState(orig?.title || '');
-  const [live, setLive] = useState(orig?.live || '');
-  const [extra, setExtra] = useState({ where: orig?.where || '', now: orig?.now || '', change: orig?.change || '' });
+  const [text, setText] = useState(orig?.plan || saved.current?.text || '');
+  const [title, setTitle] = useState(init?.title || '');
+  const [live, setLive] = useState(init?.live || '');
+  const [extra, setExtra] = useState({ where: init?.where || '', now: init?.now || '', change: init?.change || '' });
   const at = useAttach({
-    role: 'ref', toast, imgWord: '캡처', init: attachOf(orig),
+    role: 'ref', toast, imgWord: '캡처', init: attachOf(init),
     onImage: (id, first) => { if (first) setMarking((m) => m || { src: '/api/files/' + id, name: '붙인 캡처' }); }, // 붙인 캡처는 바로 표시 화면으로
   });
   const imgs = at.imgs;
-  const [marks, setMarks] = useState(() => (orig?.marks || []).map((m) => ({ ...m }))); // 캡처 위 '이 부분' 표시 (12-02)
+  const [marks, setMarks] = useState(() => (init?.marks || []).map((m) => ({ ...m }))); // 캡처 위 '이 부분' 표시 (12-02)
   const [marking, setMarking] = useState(null); // 지금 표시하는 캡처 { src, name }
   const [ai, setAi] = useState(null); // { questions, isProject, projectReason }
   const [aiBusy, setAiBusy] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(null);
   const [err, setErr] = useState({});
+  const [msg, setMsg] = useState(''); // 보내지 못한 까닭
   const fileRef = useRef(null);
   const today = todayStr();
   const showSplit = !!(extra.where || extra.now || extra.change || ai);
 
+  /* 쓰던 내용 임시 저장 + 고르는 화면에 '이어서 쓰기' 알림 */
+  const dirty = !!(teams.length || text.trim() || title.trim() || live || extra.where || extra.now || extra.change || imgs.length || at.files.length);
+  useEffect(() => {
+    if (editing) return;
+    if (!dirty) store.del(QUICK_KEY);
+    else store.set(QUICK_KEY, { teams, text, title, live, ...extra, marks, refImages: imgs.map((x) => x.id).filter(Boolean), refFiles: at.files.filter((x) => x.id).map(({ id, name, size }) => ({ id, name, size })) });
+  }, [editing, dirty, teams, text, title, live, extra, marks, imgs, at.files]);
+  useEffect(() => { if (!editing) onHas?.(dirty); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [dirty, editing]);
+
+  useEffect(() => { if (active) setMsg(''); }, [active]);
+
   // 화면 어디서든 캡처 붙여 넣기 (이 화면이 보일 때만)
   useEffect(() => {
-    if (done || !active || marking) return;
+    if (!active || marking) return;
     const onPaste = (e) => {
       if (e.defaultPrevented) return;
       const files = [...(e.clipboardData?.files || [])];
@@ -71,9 +91,13 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
     } finally { setAiBusy(false); }
   }
 
+  function empty() {
+    setTeams([]); setText(''); setTitle(''); setLive(''); setExtra({ where: '', now: '', change: '' }); at.clear(); setMarks([]); setAi(null); setErr({}); setMsg('');
+  }
   function reset() {
-    [...at.imgs, ...at.files].forEach((x) => !editing && x.id && deleteFile(x.id));
-    setTeams([]); setText(''); setTitle(''); setLive(''); setExtra({ where: '', now: '', change: '' }); at.clear(); setMarks([]); setAi(null); setErr({});
+    if (!window.confirm('쓰던 내용을 모두 지울까요?')) return;
+    [...at.imgs, ...at.files].forEach((x) => x.id && deleteFile(x.id));
+    empty();
   }
 
   async function submit(e) {
@@ -83,67 +107,47 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
     if (!text.trim()) bad.text = '무엇을 해 드릴지 적어 주세요.';
     if (!live) bad.live = '언제까지인지 골라 주세요.';
     else if ((!orig || live !== orig.live) && live < today) bad.live = '오늘 이후 날짜로 골라 주세요.';
-    if (Object.keys(bad).length) { setErr(bad); return; }
+    if (Object.keys(bad).length) {
+      setErr(bad);
+      setTimeout(() => { const el = document.getElementById(bad.team ? 'q-teams' : bad.text ? 'q-text' : 'q-live'); el?.scrollIntoView({ block: 'center' }); el?.focus(); }, 0);
+      return;
+    }
     if (at.busy) { toast('파일을 올리는 중이에요. 다 올라가면 다시 눌러 주세요.'); return; }
     const [dept, name] = who.split('|');
     const body = { kind: 'quick', team, teams, dept, name, title: title.trim(), text: text.trim(), live, ...extra, refImages: imgs.map((x) => x.id).filter(Boolean), refFiles: at.files.filter((x) => x.id).map(({ id, name }) => ({ id, name })) };
-    const live2 = new Set(body.refImages.map((id) => '/api/files/' + id));
-    body.marks = marks.filter((m) => live2.has(m.src));
+    const srcs = new Set(body.refImages.map((id) => '/api/files/' + id));
+    body.marks = marks.filter((m) => srcs.has(m.src));
     setBusy(true);
-    setBanner('');
+    setMsg('');
     try {
       if (editing) {
         await api(`/api/requests/${editing.id}`, { method: 'PATCH', body: { action: 'edit', data: body } });
-        toast('저장 완료 — 바뀐 항목은 진행 기록에 남았어요.');
+        toast('저장했어요. 바뀐 항목은 진행 기록에 남았어요.');
         onEditSaved(editing.id);
       } else {
         const { request } = await api('/api/requests', { method: 'POST', body });
-        setDone(request);
-        setTeams([]); setText(''); setTitle(''); setLive(''); setExtra({ where: '', now: '', change: '' }); at.clear(); setMarks([]); setAi(null);
-        onSubmitted(request);
-        window.scrollTo(0, 0);
+        empty();
+        onSent(request);
       }
     } catch (e2) {
-      setBanner(e2?.message || '보내지 못했어요. 잠시 후 다시 시도해 주세요. 쓴 내용은 그대로 있어요.');
+      setMsg(e2?.message || '보내지 못했어요. 잠시 후 다시 눌러 주세요.\n쓴 내용은 그대로 있어요.');
     } finally { setBusy(false); }
-  }
-
-  if (done) {
-    return (
-      <div className="ticket done-card">
-        <Icon name="check" size={30} cls="hero" />
-        <div style={{ color: 'var(--muted)', fontSize: 14 }}>간단 요청이 접수됐어요</div>
-        <div className="no">{done.no}</div>
-        <p style={{ margin: 0, color: 'var(--muted)', maxWidth: '46ch' }}>{`${teamsOf(done).join(' · ')} 담당에게 알림이 갔어요. 진행 상황과 완성본은 ‘요청 현황’에서 그 요청을 열면 볼 수 있어요.`}</p>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-          <button type="button" className="btn" onClick={() => copyText(shareText(done, {}, requestUrl(done.id, me.site || location.origin)), toast, 'Flow 공유용 요약을 복사했어요. 요청 링크도 들어 있어요.')}>Flow 공유용 요약 복사</button>
-          <button type="button" className="btn" onClick={() => { setDone(null); go('list'); }}>요청 현황 보기</button>
-          <button type="button" className="btn primary" onClick={() => setDone(null)}>새 요청</button>
-        </div>
-      </div>
-    );
   }
 
   const deptPeople = (d) => roster.filter((p) => p.team === d);
   return (
     <form
-      className="ticket qk-form"
+      className="wz qk-form"
       noValidate
       onSubmit={submit}
       onDragOver={(e) => { if (hasFiles(e)) e.preventDefault(); }}
       onDrop={(e) => { if (!hasFiles(e)) return; e.preventDefault(); at.add(droppedFiles(e.dataTransfer, toast)); }}
     >
-      {editing && (
-        <div className="editbar" style={{ margin: 0, borderRadius: 0 }}>
-          <span><b>{orig.no}</b> 간단 요청을 고치고 있어요. 바뀐 내용은 진행 이력에 남아요.</span>
-          <button type="button" className="btn" onClick={onCancelEdit}>수정 취소</button>
-        </div>
-      )}
-      <div className="q-body">
+      <div className="wz-body q-body">
         <div className={'f' + (err.team ? ' invalid' : '')}>
-          <span className="lbl">어느 팀에 요청하나요?<span className="req">*</span></span>
-          <TeamPicker value={teams} onChange={(v) => { setTeams(v); setErr({}); }} roster={roster} toast={toast} />
-          {err.team ? <span className="err">{err.team}</span> : <span className="hint">두 팀이 같이 해야 하면 두 팀까지 고를 수 있어요 (먼저 고른 팀이 주 담당)</span>}
+          <span className="lbl">어느 팀에 요청할까요?<span className="req">*</span></span>
+          <TeamPicker id="q-teams" value={teams} onChange={(v) => { setTeams(v); setErr({}); }} roster={roster} toast={toast} />
+          {err.team ? <span className="err">{err.team}</span> : <span className="hint hint-long">{'두 팀이 같이 해야 하면 두 팀을 골라 주세요.\n먼저 고른 팀이 주 담당이에요.'}</span>}
         </div>
 
         {me.isAdmin && !editing && (
@@ -156,7 +160,7 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
                 </optgroup>
               ))}
             </select>
-            {who !== `${me.dept}|${me.label}` && <span className="hint">말로 받은 요청을 대신 올려요. 알림은 요청자에게 가요.</span>}
+            {who !== `${me.dept}|${me.label}` && <span className="hint">{'말로 받은 요청을 대신 올려요.\n알림은 요청자에게 가요.'}</span>}
           </div>
         )}
 
@@ -166,7 +170,7 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
             id="q-text"
             value={text}
             onChange={(e) => { setText(e.target.value); if (err.text) setErr({}); }}
-            placeholder={'한두 줄이면 돼요. 고칠 화면은 캡처해서 Ctrl+V 로 붙여 넣어 주세요.\n예) 자사몰 메인 배너 문구 오타 — ‘겨울엔요기보’를 ‘겨울엔 요기보’로 바꿔 주세요. 오늘 중으로요.'}
+            placeholder={'한두 줄이면 돼요. 캡처는 Ctrl+V 로 붙여 넣어요.\n예) 자사몰 메인 배너 오타\n‘겨울엔요기보’ → ‘겨울엔 요기보’'}
           />
           {err.text && <span className="err">{err.text}</span>}
           {marks.length > 0 && <MarksBlock marks={marks} onZoom={onZoom} />}
@@ -185,7 +189,7 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
               );
             })}
             <button type="button" className="btn ghost sm" onClick={() => fileRef.current?.click()}><Icon name="clip" size={16} />캡처 · 파일 첨부</button>
-            <span className="hint">어떤 파일이든 끌어다 놓아도 돼요 · 용량 제한 없음</span>
+            <span className="hint hint-long">어떤 파일이든 되고, 용량 제한이 없어요.</span>
             <input type="file" ref={fileRef} multiple hidden onChange={(e) => { at.add([...e.target.files]); e.target.value = ''; }} />
           </div>
           <FileRows files={at.files} onRemove={(x) => at.removeFile(x, !editing)} />
@@ -194,7 +198,7 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
         {me.ai && (
           <div className="q-ai">
             <button type="button" className="btn sm" disabled={aiBusy} onClick={runAi}><Icon name="spark" size={16} />{aiBusy ? 'AI 가 정리하는 중…' : ai ? 'AI로 다시 정리' : 'AI로 정리하기'}</button>
-            <span className="hint">대충 써도 돼요. AI 가 제목 · 어디 · 지금 · 바꿀 것 · 날짜로 나눠 드려요.</span>
+            <span className="hint hint-long">{'대충 써도 돼요.\nAI 가 제목 · 어디 · 지금 · 바꿀 것 · 날짜로 나눠 드려요.'}</span>
           </div>
         )}
 
@@ -208,9 +212,9 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
 
         {showSplit && (
           <div className="q-split">
-            <div className="f"><label htmlFor="q-where">어디</label><input id="q-where" type="text" value={extra.where} placeholder="예: 자사몰 메인 배너 2번째" onChange={(e) => setExtra((c) => ({ ...c, where: e.target.value }))} /></div>
-            <div className="f"><label htmlFor="q-now">지금</label><input id="q-now" type="text" value={extra.now} placeholder="예: ‘겨울엔요기보’" onChange={(e) => setExtra((c) => ({ ...c, now: e.target.value }))} /></div>
-            <div className="f full"><label htmlFor="q-change">바꿀 것</label><textarea id="q-change" value={extra.change} placeholder="예: ‘겨울엔 요기보’로 띄어쓰기" onChange={(e) => setExtra((c) => ({ ...c, change: e.target.value }))} /></div>
+            <div className="f"><label htmlFor="q-where">어디</label><input id="q-where" type="text" value={extra.where} placeholder="예) 자사몰 메인 배너 2번째" onChange={(e) => setExtra((c) => ({ ...c, where: e.target.value }))} /></div>
+            <div className="f"><label htmlFor="q-now">지금</label><input id="q-now" type="text" value={extra.now} placeholder="예) ‘겨울엔요기보’" onChange={(e) => setExtra((c) => ({ ...c, now: e.target.value }))} /></div>
+            <div className="f full"><label htmlFor="q-change">바꿀 것</label><textarea id="q-change" value={extra.change} placeholder="예) ‘겨울엔 요기보’로 띄어쓰기" onChange={(e) => setExtra((c) => ({ ...c, change: e.target.value }))} /></div>
             {!!ai?.questions?.length && (
               <div className="q-ask full">
                 <b>이것도 적어 주시면 더 빨라요</b>
@@ -222,11 +226,11 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
 
         <div className="q-row">
           <div className={'f' + (err.live ? ' invalid' : '')}>
-            <label htmlFor="q-live">언제까지?<span className="req">*</span></label>
+            <label htmlFor="q-live">언제까지 필요한가요?<span className="req">*</span></label>
             <input id="q-live" type="date" value={live} min={today} onChange={(e) => { setLive(e.target.value); if (err.live) setErr({}); }} />
             <div className="q-days">
-              {[['오늘', today], ['내일', plusDays(today, 1)], ['이번 주 금요일', thisFriday(today)]].map(([l, v]) => (
-                <button key={l} type="button" aria-pressed={live === v} onClick={() => setLive(v)}>{l}</button>
+              {quickDays(today).map(([l, v]) => (
+                <button key={l} type="button" aria-pressed={live === v} onClick={() => { setLive(v); if (err.live) setErr({}); }}>{l}</button>
               ))}
             </div>
             {err.live && <span className="err">{err.live}</span>}
@@ -237,10 +241,18 @@ export default function QuickForm({ active, me, roster, editing, onCancelEdit, o
           </div>
         </div>
       </div>
-      <div className="submit-bar">
-        <span className="note">{live ? `${fmt(live)}까지 · ` : ''}보내면 {teams.length ? teams.join(' · ') : '담당'} 팀에 바로 알림이 가요.</span>
-        {!editing && <button type="button" className="btn ghost" onClick={reset}>비우기</button>}
-        <button type="submit" className="btn primary" disabled={busy}>{busy ? '보내는 중…' : editing ? '수정 저장' : '요청 보내기'}</button>
+      {msg && <p className="wz-err" role="alert">{msg}</p>}
+      <div className="wz-foot">
+        <div className="wz-btns">
+          {editing
+            ? <button type="button" className="btn" onClick={onCancelEdit}>수정 취소</button>
+            : <button type="button" className="btn" onClick={onBack}><Icon name="left" size={16} />이전</button>}
+          {!editing && dirty && <button type="button" className="btn ghost sm" onClick={reset}>비우기</button>}
+        </div>
+        <span className="note hint-long">{editing ? '바뀐 항목은 진행 기록에 남아요.' : `${teams.length ? teams.join(' · ') : '담당'} 팀에 바로 알림이 가요.`}</span>
+        <div className="wz-btns r">
+          <button type="submit" className="btn primary" disabled={busy}>{busy ? (editing ? '저장 중…' : '보내는 중…') : editing ? '수정 저장' : '요청 보내기'}</button>
+        </div>
       </div>
     </form>
   );

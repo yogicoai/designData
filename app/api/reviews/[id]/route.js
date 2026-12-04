@@ -5,7 +5,8 @@ import { cleanReview, isInvalid, writeRequestDoc } from '@/lib/server/requests';
 import { logEvent, diffReview } from '@/lib/server/events';
 import { notifyOwner } from '@/lib/server/push';
 import { requesterCompletes } from '@/lib/shared/revs';
-import { LEGACY } from '@/lib/shared/constants';
+import { stageOf, statusLabel, isAcked, turnAuto } from '@/lib/shared/model';
+import { LEGACY, STAGE_PICK } from '@/lib/shared/constants';
 
 /* 진행률 · 지금 하는 일만 바꾼 기록은, 같은 사람이 10분 안에 또 바꾸면 앞 줄에 합침 (12-02: '없음 → 50%', '50% → 80%' 두 줄 대신 '없음 → 80%' 한 줄).
    합쳤더니 바뀐 게 없으면(50% → 80% → 50%) 그 줄을 지움 */
@@ -33,13 +34,18 @@ async function logReview(db, id, session, changes) {
   return logEvent(db, id, 'review', session, { changes });
 }
 
-/* 담당 팀 처리 정보 저장 (상태·담당·확정 일정·미팅·메모) — 바뀐 항목은 진행 이력에, 상태가 바뀌면 요청자에게 알림 */
+/* 담당 팀 처리 정보 저장 (상태·담당·확정 일정·미팅·메모) — 바뀐 항목은 진행 이력에, 상태가 바뀌면 요청자에게 알림
+   stage(12-04) = 화면의 상태 6개: 예정 · 검토는 저장값(status)이 아니라 ackAt(확인한 때) · turn(손으로 바꾼 차례)으로 남긴다.
+   stage 없이 status 만 보내도 됨(진행률 · 일정만 저장할 때) — 요청 상태에서 담당 · 일정 · 메모를 저장하면 확인한 것으로 보고 '예정'이 됨 */
 export const PUT = handle(async (req, { params }) => {
   const { id } = await params;
   const session = await getSession();
-  if (!session.isAdmin) return fail('forbidden', '담당 팀(디자인·VMD·개발) 계정만 저장할 수 있어요.', 403);
+  if (!session.isAdmin) return fail('forbidden', '담당 팀(디자인 · VMD · 개발) 계정만 저장할 수 있어요.', 403);
+  const body = (await req.json().catch(() => null)) || {};
+  const stage = STAGE_PICK.includes(body.stage) ? body.stage : '';
+  if (stage) body.status = stage === 'plan' ? 'review' : stage === 'check' ? 'progress' : stage;
   let d;
-  try { d = cleanReview(await req.json().catch(() => ({}))); } catch (e) { if (isInvalid(e)) return fail('invalid', e.message); throw e; }
+  try { d = cleanReview(body); } catch (e) { if (isInvalid(e)) return fail('invalid', e.message); throw e; }
   const db = await getDb();
   const r = await db.collection('requests').findOne({ _id: id });
   if (!r) return fail('not_found', '요청서를 찾을 수 없어요.', 404);
@@ -48,20 +54,35 @@ export const PUT = handle(async (req, { params }) => {
   if (d.status === 'done' && (LEGACY[before?.status] || before?.status) !== 'done' && requesterCompletes(r) && !r.confirmedAt) {
     return fail('forbidden', '간단 요청 · 오류 신고는 요청자가 [확인 완료]를 눌러야 완료돼요. 완성본을 올리거나 ‘고친 곳 알리기’로 완료 보고를 보내면 요청자에게 확인 요청이 가요.', 403);
   }
+  const now = nowIso();
+  const was = stageOf(r, before); // 저장 전 화면 상태
   const changes = diffReview(before, d, r);
-  const doc = { ...d, updatedAt: nowIso() };
+  // 확인한 때 — [확인했어요] · 상태를 앞으로 옮김 · 담당/일정/메모 저장. '요청'으로 되돌리면 지움
+  let ackAt = isAcked(before) ? before.ackAt || before.updatedAt || now : '';
+  let ackBy = ackAt ? before.ackBy || '' : '';
+  if (stage === 'review') { ackAt = ''; ackBy = ''; } else if (!ackAt && (stage || d.status !== 'review' || changes.some((c) => c.k !== 'status'))) { ackAt = now; ackBy = session.label; }
+  // 손으로 바꾼 차례 (저절로 정해지는 것과 다를 때만 남김)
+  let turn = d.status === 'progress' ? before?.turn || null : null;
+  if (stage === 'progress' || stage === 'check') turn = turnAuto(r) === stage ? null : { k: stage, at: now, by: session.label };
+  const doc = { ...d, ackAt, ackBy, ...(turn ? { turn } : {}), updatedAt: now };
   await db.collection('reviews').replaceOne({ _id: id }, doc, { upsert: true });
+  // 완료를 다시 열면 요청자 확인도 풀림 — 다시 끝나면 새로 확인받음
+  if ((LEGACY[before?.status] || before?.status) === 'done' && d.status !== 'done' && r.confirmedAt) {
+    await db.collection('requests').updateOne({ _id: id }, { $unset: { confirmedAt: '', confirmedRound: '' }, $set: { updatedAt: now } });
+  }
+  const st = stageOf(r, doc); // 저장 뒤 화면 상태
+  const moved = st !== was;
+  const acked = was === 'review' && st === 'plan';
+  const sc = changes.find((c) => c.k === 'status');
+  if (sc) { sc.fromSt = was; sc.toSt = st; } else if (moved && !acked) changes.push({ k: 'turn', label: '상태', from: statusLabel(was), to: statusLabel(st) });
+  const ackEv = acked ? await logEvent(db, id, 'ack', session, d.start ? { start: d.start } : {}) : null;
   const ev = changes.length ? await logReview(db, id, session, changes) : null;
-  // 진행 상황 한 줄을 새로 적었으면 요청자에게도 알림 (상태 변경이 같이 없을 때)
-  if (ev && !changes.some((c) => c.k === 'status') && changes.some((c) => c.k === 'now') && d.now) {
-    const send = await notifyOwner(db, r, 'progress', session.uid, { eventId: String(ev._id), text: d.now, pct: d.pct, from: session.label });
-    if (send) after(send);
-  }
-  if (ev && changes.some((c) => c.k === 'status')) {
-    const note = ['cancel', 'hold'].includes(d.status) ? d.note : '';
-    const send = await notifyOwner(db, r, 'status', session.uid, { eventId: String(ev._id), status: d.status, who: d.designer || r.assignee || '', note });
-    if (send) after(send);
-  }
+  let send = null;
+  if (ackEv) send = await notifyOwner(db, r, 'ack', session.uid, { eventId: String(ackEv._id), from: session.label, start: d.start });
+  else if (ev && moved) send = await notifyOwner(db, r, 'status', session.uid, { eventId: String(ev._id), status: st, who: d.designer || r.assignee || '', note: ['cancel', 'hold'].includes(d.status) ? d.note : '' });
+  // 지금 하는 일을 새로 적었으면 요청자에게도 알림 (상태가 같이 바뀌지 않았을 때)
+  else if (ev && changes.some((c) => c.k === 'now') && d.now) send = await notifyOwner(db, r, 'progress', session.uid, { eventId: String(ev._id), text: d.now, pct: d.pct, from: session.label });
+  if (send) after(send);
   after(() => writeRequestDoc(db, id));
   return json(session, { review: doc });
 });

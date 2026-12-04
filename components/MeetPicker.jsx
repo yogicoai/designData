@@ -91,7 +91,7 @@ export default function MeetPicker({ value, onChange }) {
                 <button type="button" aria-pressed={String(half === 'am')} onClick={() => setHalf('am')}>오전</button>
                 <button type="button" aria-pressed={String(half === 'pm')} onClick={() => setHalf('pm')}>오후</button>
               </div>
-              {!d && <span className="hint">날짜를 먼저 고르세요</span>}
+              {!d && <span className="hint">날짜를 먼저 골라 주세요</span>}
             </div>
             <div className="slots">
               {slots.map((s) => (

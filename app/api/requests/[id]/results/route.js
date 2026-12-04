@@ -1,8 +1,9 @@
 import { after } from 'next/server';
 import { getDb } from '@/lib/server/db';
 import { getSession, json, fail, handle } from '@/lib/server/auth';
-import { listResults, saveResultSummary } from '@/lib/server/requests';
+import { listResults, saveResultSummary, writeRequestDoc } from '@/lib/server/requests';
 import { notifyOwner } from '@/lib/server/push';
+import { startOnDeliver } from '@/lib/server/stage';
 import { store, join, OUT_DIR, roundName, uploadName, folderLinks, ensureRequestFolders } from '@/lib/server/storage';
 
 /* 결과물 목록 — 드롭박스 '결과물' 폴더를 그대로 읽음 (직접 넣은 파일도 보임) */
@@ -15,8 +16,10 @@ export const GET = handle(async (req, { params }) => {
   const res = await listResults(r);
   const grew = await saveResultSummary(db, r, res, session);
   if (grew) {
+    if (grew.round > 0 && !r.withdrawn) await startOnDeliver(db, id, session, `${grew.round}차 완성본이 올라와 ‘검토’로`);
     const send = await notifyOwner(db, r, 'results', session.uid, grew);
     if (send) after(send);
+    after(() => writeRequestDoc(db, id));
   }
   /* 다음에 올릴 차수 (12-02 사용자: "수정 요청이 없는데 왜 2차 완성본까지 있어야 하니")
      최신 완성본을 보고 남긴 수정 요청이 아직 반영 전(요청됨·확인함·수정 중)이면 → 다음 차수(수정 반영본)
