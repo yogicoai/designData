@@ -109,13 +109,14 @@ function DrawerBody({ row, me, roster, onClose, onEdit, onAlert, refresh, onRead
     try { await api(`/api/requests/${r.id}`, { method: 'PATCH', body: { action: 'withdraw' } }); toast('요청을 철회했어요.'); refresh(); }
     catch (e) { toast(e?.message || '철회하지 못했어요. 다시 시도해 주세요.'); }
   }
+  // 삭제 = 되돌릴 수 없는 일이라 토스트 말고 [확인]을 눌러야 닫히는 알림 창으로 알림 (12-07 사용자: "삭제가 완료됐다는 alert 창이라도")
   async function remove() {
     try {
       const j = await api(`/api/requests/${r.id}`, { method: 'DELETE' });
       onClose();
-      toast(j?.keptFolder ? '삭제했어요. 결과물이 들어 있는 드롭박스 폴더는 남겨 뒀어요.' : '삭제했어요.');
+      onAlert('요청을 삭제했어요', `‘${r.title}’\n요청이 목록에서 지워졌어요.${j?.keptFolder ? '\n결과물이 들어 있는 드롭박스 폴더는 남겨 뒀어요.' : ''}`);
       refresh();
-    } catch { toast('삭제하지 못했어요.'); }
+    } catch (e) { onAlert('삭제하지 못했어요', `${e?.message || '잠시 뒤 다시 시도해 주세요.'}`); }
   }
   const tryEdit = () => {
     if (!me.isAdmin && s === 'progress') { onAlert('작업이 시작된 요청이에요', '요청서를 고치는 대신 ‘수정 요청’ 탭에 남겨 주세요.\n담당 팀에 바로 알림이 가요.'); toTalk('fix'); return; }
