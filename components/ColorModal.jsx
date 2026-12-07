@@ -41,6 +41,7 @@ function Swatches({ label, value, blockOf, onPick, busy, small }) {
 
 export default function ColorModal({ me, roster, onClose, onSaved, toast }) {
   const [busy, setBusy] = useState('');
+  const [openTeam, setOpenTeam] = useState(''); // 팀 색은 [바꾸기] 를 누른 팀만 16색을 펼침
   const box = useRef(null);
   useEffect(() => {
     box.current?.focus();
@@ -100,24 +101,30 @@ export default function ColorModal({ me, roster, onClose, onSaved, toast }) {
 
         <section className="cl-sec" aria-labelledby="cl-team">
           <h3 id="cl-team">팀 색 <small>대표 색을 고르지 않은 사람 · 팀 표시에 써요. 담당 팀 누구나 바꿀 수 있어요.</small></h3>
-          {TEAMS.map((t) => {
-            const cur = teams[t.k];
-            const isDefault = cur === t.color;
-            return (
-              <div key={t.k} className="cl-team">
-                <span className="cl-tn"><i className="tdot" style={{ '--c': cur }} />{t.k}</span>
-                <Swatches
-                  small
-                  label={`${t.k} 팀 색`}
-                  value={cur}
-                  busy={busy}
-                  blockOf={(c) => blockForTeam(t.k, c, teams, people)}
-                  onPick={(c) => save('t' + t.k, { team: t.k, color: c }, `${t.k} 팀 색을 ${josa(colorName(c), '로')} 바꿨어요.`)}
-                />
-                <button type="button" className="btn ghost sm" disabled={isDefault || !!busy} onClick={() => save('t' + t.k, { team: t.k, color: '' }, `${t.k} 팀 색을 기본 색으로 되돌렸어요.`)}>기본으로</button>
-              </div>
-            );
-          })}
+          <div className="cl-teams">
+            {TEAMS.map((t) => {
+              const cur = teams[t.k];
+              const isDefault = cur === t.color;
+              const open = openTeam === t.k;
+              return (
+                <div key={t.k} className="cl-team">
+                  <span className="cl-tn"><i className="tdot" style={{ '--c': cur }} />{t.k}<small>{`${colorName(cur)}${isDefault ? ' · 기본' : ''}`}</small></span>
+                  <button type="button" className="btn ghost sm" disabled={isDefault || !!busy} onClick={() => save('t' + t.k, { team: t.k, color: '' }, `${t.k} 팀 색을 기본 색으로 되돌렸어요.`)}>기본으로</button>
+                  <button type="button" className="btn sm" aria-expanded={open} onClick={() => setOpenTeam(open ? '' : t.k)}>{open ? '접기' : '바꾸기'}</button>
+                  {open && (
+                    <Swatches
+                      small
+                      label={`${t.k} 팀 색`}
+                      value={cur}
+                      busy={busy}
+                      blockOf={(c) => blockForTeam(t.k, c, teams, people)}
+                      onPick={(c) => save('t' + t.k, { team: t.k, color: c }, `${t.k} 팀 색을 ${josa(colorName(c), '로')} 바꿨어요.`)}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </section>
       </div>
     </div>

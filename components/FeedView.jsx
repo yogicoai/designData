@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Icon, Chip } from './ui';
 import { ReqTags } from './RequestRow';
 import { teamColor, TEAMS, TEAM_MAP } from '@/lib/shared/constants';
-import { colorOfName } from '@/lib/shared/colors';
+import { colorOfName, solidOn } from '@/lib/shared/colors';
 import { parse, fmt, fmtKst } from '@/lib/shared/dates';
 import { isDropped, isOpenStatus } from '@/lib/shared/model';
 import { formOf } from '@/lib/shared/forms';
@@ -39,7 +39,7 @@ export function Avatar({ name, color, size = 40 }) {
 export function DateBadge({ date, color }) {
   const d = parse(date);
   return (
-    <span className="dbadge" style={{ '--tc': color }}>
+    <span className="dbadge" style={{ '--tc': color, '--tcs': solidOn(color, 3) /* 큰 흰 글자 바탕 — 밝은 팀 색이면 조금 진하게 */ }}>
       <small>{d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` : '미정'}</small>
       <b>{d ? String(d.getDate()).padStart(2, '0') : '—'}</b>
     </span>

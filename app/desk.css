@@ -435,7 +435,7 @@ dl.kv dd a { color: var(--brand-ink); }
 .cbar.cbar-end, .g .bar.cbar-end { padding-right: 17px; }
 .cbar.cbar-end::after, .g .bar.cbar-end::after { content: ""; position: absolute; right: 6px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--c); }
 .cbar .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.cbar .who { flex: none; font-size: 11.5px; padding: 0 7px; border-radius: 999px; background: #fff; color: color-mix(in srgb, var(--c) 58%, #191F28); line-height: 17px; font-weight: 600; }
+.cbar .who { flex: none; font-size: 11.5px; padding: 0 7px; border-radius: 999px; background: #fff; color: color-mix(in srgb, var(--c) 55%, #191F28); line-height: 17px; font-weight: 600; }
 .cbar .who.none { color: var(--faint); font-weight: 500; }
 .cbar-ok { display: inline-flex; flex: none; color: color-mix(in srgb, var(--c) 70%, #191F28); }
 /* 시안 ◆ = 막대 윗선 위 (12-02: 막대 가운데에 있으면 제목 글자를 가려서) */
@@ -590,7 +590,7 @@ dl.kv dd a { color: var(--brand-ink); }
 }
 
 /* ── 팀 색 (디자인 · VMD · 개발, 11-17) ── */
-.row .who small.tm { display: block; width: fit-content; margin-top: 3px; font-size: 11.5px; font-weight: 700; padding: 0 7px; border-radius: 6px; line-height: 18px; background: color-mix(in srgb, var(--tc) 14%, #fff); color: color-mix(in srgb, var(--tc) 72%, #000); }
+.row .who small.tm { display: block; width: fit-content; margin-top: 3px; font-size: 11.5px; font-weight: 700; padding: 0 7px; border-radius: 6px; line-height: 18px; background: color-mix(in srgb, var(--tc) 14%, #fff); color: color-mix(in srgb, var(--tc) 52%, #191F28); }
 .tdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 6px; vertical-align: 1px; }
 .fchips button[aria-pressed="true"] .tdot { box-shadow: 0 0 0 2px rgba(255, 255, 255, .7); }
 /* 막대 상태 표시 (12-04): 완료 = 색 · 담당자 그대로 + ✓ 와 취소선, 보류 = 흰 바탕 + 팀 색 점선 */
@@ -832,7 +832,7 @@ button.rm { cursor: pointer; }
 .q-teams button b { font-size: 15px; }
 .q-teams button small { font-size: 12.5px; color: var(--faint); }
 .q-teams button[aria-checked="true"] { border-color: var(--tc); background: color-mix(in srgb, var(--tc) 10%, #fff); }
-.q-teams button[aria-checked="true"] b { color: color-mix(in srgb, var(--tc) 75%, #000); }
+.q-teams button[aria-checked="true"] b { color: color-mix(in srgb, var(--tc) 52%, #191F28); }
 #q-text { min-height: 104px; }
 .q-caps { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
 .q-caps .thumb { width: 84px; height: 84px; }
@@ -881,14 +881,14 @@ button.rm { cursor: pointer; }
 .as-req .btn { flex: none; background: #fff; color: var(--brand-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 40%, #fff); }
 
 /* 사람 아이콘: 이름 · 직함 */
-.av { display: inline-grid; place-content: center; justify-items: center; flex: none; border-radius: 50%; background: color-mix(in srgb, var(--ac) 14%, #fff); color: color-mix(in srgb, var(--ac) 78%, #000); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ac) 35%, #fff); line-height: 1.05; text-align: center; overflow: hidden; }
+.av { display: inline-grid; place-content: center; justify-items: center; flex: none; border-radius: 50%; background: color-mix(in srgb, var(--ac) 14%, #fff); color: color-mix(in srgb, var(--ac) 52%, #191F28); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ac) 35%, #fff); line-height: 1.05; text-align: center; overflow: hidden; }
 .av b { font-weight: 700; letter-spacing: -0.04em; white-space: nowrap; }
 .av small { font-weight: 600; opacity: .8; white-space: nowrap; letter-spacing: -0.03em; margin-top: 1px; }
 
 /* 큰 날짜 배지 */
 .dbadge { display: inline-grid; grid-template-rows: auto 1fr; width: 68px; flex: none; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(25, 31, 40, .1), inset 0 0 0 1px var(--line-2); background: #fff; text-align: center; }
-.dbadge small { display: block; padding: 5px 0 4px; font-size: 12px; font-weight: 700; color: color-mix(in srgb, var(--tc) 85%, #000); font-variant-numeric: tabular-nums; }
-.dbadge b { display: block; padding: 4px 0 6px; background: var(--tc); color: #fff; font-size: 26px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.dbadge small { display: block; padding: 5px 0 4px; font-size: 12px; font-weight: 700; color: color-mix(in srgb, var(--tc) 52%, #191F28); font-variant-numeric: tabular-nums; }
+.dbadge b { display: block; padding: 4px 0 6px; background: var(--tcs, var(--tc)); color: #fff; font-size: 26px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
 
 /* ── 피드 ── */
 .feed-main { min-width: 0; display: grid; gap: 14px; }
@@ -927,7 +927,7 @@ button.rm { cursor: pointer; }
 .fc-title p .flag { margin-left: 0; vertical-align: 0; }
 .fc-charge { color: var(--muted); }
 .fc-teams { display: inline-flex; gap: 4px; flex: none; }
-.fc-team { flex: none; height: 21px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 700; background: color-mix(in srgb, var(--tc) 13%, #fff); color: color-mix(in srgb, var(--tc) 75%, #000); }
+.fc-team { flex: none; height: 21px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 700; background: color-mix(in srgb, var(--tc) 13%, #fff); color: color-mix(in srgb, var(--tc) 52%, #191F28); }
 .fc-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 10px 22px 12px; border-top: 1px solid var(--line-3); font-size: 13px; color: var(--muted); }
 .fc-fin .fc-foot { border-top-color: #D3EBDE; }
 .fc-talk-btn { display: inline-flex; align-items: center; gap: 5px; height: 32px; margin-left: -8px; padding: 0 9px; border: 0; border-radius: 9px; background: none; color: var(--fg-2); font-size: 13px; font-weight: 600; transition: background .15s; }
@@ -1272,8 +1272,8 @@ dl.sd .fp-dday { font-size: 12px; }
 
 /* 협업 요청 (두 팀까지) */
 .q-teams button b { display: flex; align-items: center; gap: 6px; }
-.q-role { font-style: normal; font-size: 11px; font-weight: 700; line-height: 18px; padding: 0 6px; border-radius: 5px; background: var(--tc); color: #fff; }
-.cbar .co-tag { flex: none; font-style: normal; font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 5px; border-radius: 5px; background: #fff; color: color-mix(in srgb, var(--c2) 82%, #000); }
+.q-role { font-style: normal; font-size: 11px; font-weight: 700; line-height: 18px; padding: 0 6px; border-radius: 5px; background: var(--tcs, var(--tc)); color: #fff; }
+.cbar .co-tag { flex: none; font-style: normal; font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 5px; border-radius: 5px; background: #fff; color: color-mix(in srgb, var(--c2) 52%, #191F28); }
 .row .who small.tm + small.tm { margin-top: 2px; }
 
 /* ── 위치 표시: 점 · 영역 · 옮기기(화살표) · 도구 (12-02) ── */
@@ -1784,7 +1784,7 @@ a.af-name:hover { color: var(--brand-ink); text-decoration: underline; }
 .cl-sec h3 small { font-size: 13px; font-weight: 500; color: var(--muted); }
 .cl-prev { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 12px; border-radius: 5px; background: color-mix(in srgb, var(--c) 16%, #fff); box-shadow: inset 3px 0 0 var(--c); font-size: 13.5px; transition: background .15s; }
 .cl-prev .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.cl-prev .who { flex: none; padding: 0 8px; border-radius: 999px; background: #fff; color: color-mix(in srgb, var(--c) 58%, #191F28); font-size: 12px; font-weight: 600; line-height: 19px; }
+.cl-prev .who { flex: none; padding: 0 8px; border-radius: 999px; background: #fff; color: color-mix(in srgb, var(--c) 55%, #191F28); font-size: 12px; font-weight: 600; line-height: 19px; }
 .cl-sws { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
 .cl-sw { display: grid; justify-items: center; align-content: start; gap: 4px; min-width: 0; padding: 6px 2px 5px; border: 0; border-radius: 10px; background: none; font-size: 12.5px; color: var(--fg-2); cursor: pointer; }
 .cl-sw:hover:not(:disabled) { background: var(--fill); }
@@ -1801,10 +1801,12 @@ a.af-name:hover { color: var(--brand-ink); text-decoration: underline; }
 .cl-row { display: flex; }
 .cl-row .btn { gap: 6px; }
 .cl-row .btn[aria-pressed="true"]:disabled { opacity: 1; cursor: default; background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
-.cl-team { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 6px; }
-.cl-tn { display: flex; align-items: center; font-size: 14px; font-weight: 700; }
+.cl-team { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px 8px; padding: 8px 10px 8px 12px; border-radius: var(--r-l); background: var(--fill-2); }
+.cl-team .cl-sws { grid-column: 1 / -1; padding-top: 4px; }
+.cl-tn { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
+.cl-tn .tdot { width: 14px; height: 14px; margin: 0; }
+.cl-tn small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.cl-teams { display: grid; gap: 8px; }
 @media (max-width: 640px) {
   .cl-sws { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .cl-team { grid-template-columns: 1fr auto; }
-  .cl-team .cl-sws { grid-column: 1 / -1; order: 3; }
 }
