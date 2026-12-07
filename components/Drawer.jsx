@@ -5,6 +5,7 @@
    오른쪽 = 한눈에 보기(담당 팀은 요청 정보) + 요청서 버튼
    탭 내용은 모두 그려 두고 숨김 — 탭을 옮겨도 쓰던 글이 남음 */
 import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Chip, Icon, copyText } from './ui';
 import { Talk, HistoryTab, useActivity, bigCount, ReadMark } from './Activity';
 import ResultsPanel from './ResultsPanel';
@@ -22,11 +23,12 @@ import { guideOf } from '@/lib/shared/guide';
 import { josa } from '@/lib/shared/josa';
 import { isRevCat, TALK } from '@/lib/shared/posts';
 
-function ConfirmBtn({ label, confirm, onConfirm }) {
+/* 두 번 눌러 확정하는 버튼 — busy 동안은 못 누르고 '…하는 중' + 도는 표시 */
+function ConfirmBtn({ label, confirm, onConfirm, busy = false, busyLabel = '처리하는 중…' }) {
   const [armed, setArmed] = useState(false);
   return (
-    <button type="button" className="btn danger" onClick={() => { if (!armed) { setArmed(true); return; } onConfirm(); }}>
-      {armed ? confirm : label}
+    <button type="button" className="btn danger" disabled={busy} aria-busy={busy} onClick={() => { if (busy) return; if (!armed) { setArmed(true); return; } onConfirm(); }}>
+      {busy ? <><span className="ld-spin" aria-hidden="true" />{busyLabel}</> : armed ? confirm : label}
     </button>
   );
 }
@@ -57,6 +59,7 @@ function DrawerBody({ row, me, roster, onClose, onEdit, onAlert, refresh, onRead
   const work = me.isAdmin && !(r.mine && !toMe(row, me));
   const [ask, setAsk] = useState(null); // 쓰는 칸을 그 항목으로 열기
   const [busy, setBusy] = useState('');
+  const [deleting, setDeleting] = useState(false); // 요청 삭제 중 — 창을 잠그고 '삭제하는 중' 표시
   const [tab, setTab] = useState(work ? 'body' : 'now');
   const act = useActivity(r, rv, onRead);
   const tabsRef = useRef(null);
@@ -110,13 +113,19 @@ function DrawerBody({ row, me, roster, onClose, onEdit, onAlert, refresh, onRead
     catch (e) { toast(e?.message || '철회하지 못했어요. 다시 시도해 주세요.'); }
   }
   // 삭제 = 되돌릴 수 없는 일이라 토스트 말고 [확인]을 눌러야 닫히는 알림 창으로 알림 (12-07 사용자: "삭제가 완료됐다는 alert 창이라도")
+  // 드롭박스 파일까지 지우느라 몇 초 걸려서, 그동안은 버튼 · 화면에 '삭제하는 중'을 띄우고 창을 잠금 → 끝나면 창을 닫고 알림 (12-07 사용자: "로딩 표시가 있어야")
   async function remove() {
+    if (deleting) return;
+    setDeleting(true);
     try {
       const j = await api(`/api/requests/${r.id}`, { method: 'DELETE' });
       onClose();
       onAlert('요청을 삭제했어요', `‘${r.title}’\n요청이 목록에서 지워졌어요.${j?.keptFolder ? '\n결과물이 들어 있는 드롭박스 폴더는 남겨 뒀어요.' : ''}`);
       refresh();
-    } catch (e) { onAlert('삭제하지 못했어요', `${e?.message || '잠시 뒤 다시 시도해 주세요.'}`); }
+    } catch (e) {
+      setDeleting(false);
+      onAlert('삭제하지 못했어요', `${e?.message || '잠시 뒤 다시 시도해 주세요.'}`);
+    }
   }
   const tryEdit = () => {
     if (!me.isAdmin && s === 'progress') { onAlert('작업이 시작된 요청이에요', '요청서를 고치는 대신 ‘수정 요청’ 탭에 남겨 주세요.\n담당 팀에 바로 알림이 가요.'); toTalk('fix'); return; }
@@ -157,8 +166,18 @@ function DrawerBody({ row, me, roster, onClose, onEdit, onAlert, refresh, onRead
     <aside className="drawer fp fp2" role="dialog" aria-modal="true" aria-labelledby="d-title" tabIndex={-1}>
       <div className="dh-bar">
         <span className="no">{r.no}{r.kind === 'quick' ? ' · 간단 요청' : ''}</span>
-        <button type="button" className="btn ghost icon-btn" aria-label="닫기" onClick={onClose}><Icon name="close" size={18} /></button>
+        <button type="button" className="btn ghost icon-btn" aria-label="닫기" disabled={deleting} onClick={onClose}><Icon name="close" size={18} /></button>
       </div>
+      {deleting && createPortal(
+        <div className="del-busy" role="status" aria-live="polite">
+          <div className="del-busy-card">
+            <span className="ld-spin" aria-hidden="true" />
+            <b>요청을 삭제하는 중이에요</b>
+            <small>{'드롭박스 파일까지 지우느라 몇 초 걸릴 수 있어요.\n끝나면 창이 닫히고 알림이 떠요.'}</small>
+          </div>
+        </div>,
+        document.body,
+      )}
 
       <div className="fp-cols">
         <div className="fp-main">
@@ -291,7 +310,7 @@ function DrawerBody({ row, me, roster, onClose, onEdit, onAlert, refresh, onRead
                 </>
               )}
               {r.mine && ['review', 'hold'].includes(s) && <ConfirmBtn label="요청 철회" confirm="철회하려면 한 번 더 누르세요" onConfirm={withdraw} />}
-              {me.isAdmin && <ConfirmBtn label="요청 삭제" confirm="되돌릴 수 없어요. 한 번 더 누르세요" onConfirm={remove} />}
+              {me.isAdmin && <ConfirmBtn label="요청 삭제" confirm="되돌릴 수 없어요. 한 번 더 누르세요" onConfirm={remove} busy={deleting} busyLabel="삭제하는 중…" />}
             </div>
           </div>
         </aside>

@@ -339,6 +339,16 @@ dl.kv dd a { color: var(--brand-ink); }
 .modal b { font-size: 18px; font-weight: 700; }
 .modal p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.65; white-space: pre-line; }
 .modal .btn { width: 100%; margin-top: 6px; }
+/* 도는 표시 (삭제하는 중 등) — 글자색을 따름 */
+.ld-spin { display: inline-block; flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: ld-spin .7s linear infinite; }
+@keyframes ld-spin { to { transform: rotate(360deg); } }
+.btn[aria-busy="true"] { opacity: 1; cursor: progress; }
+/* 요청 삭제 중 — 상세 창 위를 덮어 다른 걸 못 누르게 (끝나면 창이 닫히고 알림 창) */
+.del-busy { position: fixed; inset: 0; z-index: 45; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(255, 255, 255, .55); cursor: progress; animation: fade-in .15s ease-out; }
+.del-busy-card { display: grid; justify-items: center; gap: 8px; width: min(340px, 100%); padding: 24px 22px 20px; border-radius: var(--r-xl); background: #fff; box-shadow: var(--shadow-pop); text-align: center; }
+.del-busy-card .ld-spin { width: 28px; height: 28px; border-width: 3px; color: var(--warn-ink); margin-bottom: 4px; }
+.del-busy-card b { font-size: 16.5px; font-weight: 700; }
+.del-busy-card small { font-size: 13.5px; line-height: 1.6; color: var(--muted); white-space: pre-line; }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(24px + env(safe-area-inset-bottom, 0px)); background: #191F28; color: #fff; padding: 11px 18px; border-radius: 12px; font-size: 14px; font-weight: 500; z-index: 60; box-shadow: var(--shadow-pop); pointer-events: none; max-width: calc(100vw - 32px); }
 .lightbox { position: fixed; inset: 0; z-index: 40; background: rgba(10, 12, 16, .86); display: flex; align-items: center; justify-content: center; padding: 24px 16px; cursor: zoom-out; }
 .lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
