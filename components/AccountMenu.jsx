@@ -1,9 +1,10 @@
 'use client';
-/* 오른쪽 위 계정 메뉴 — 내 이름 · 알림 켜기/끄기 · 설명 글 보기 · (담당 팀) 요청자 화면으로 보기 · 앱으로 설치 · 비밀번호 바꾸기 · (담당 팀) 계정 관리 · 로그아웃 */
+/* 오른쪽 위 계정 메뉴 — 내 이름 · 알림 켜기/끄기 · 설명 글 보기 · (담당 팀) 요청자 화면으로 보기 · 앱으로 설치 · (담당 팀) 일정표 색 · 비밀번호 바꾸기 · (담당 팀) 계정 관리 · 로그아웃 */
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './ui';
 import { staffLabel } from '@/lib/shared/users';
 import { Avatar } from './FeedView';
+import { teamColor } from '@/lib/shared/constants';
 
 const PUSH_TEXT = {
   on: '켜져 있어요.\n창을 닫아도 윈도우 알림이 와요.',
@@ -15,7 +16,7 @@ const PUSH_TEXT = {
   busy: '바꾸는 중…',
 };
 
-export default function AccountMenu({ me, push, onPush, install, onInstall, hints, onHints, asReq, onAsReq, onPassword, onUsers, onLogout }) {
+export default function AccountMenu({ me, push, onPush, install, onInstall, hints, onHints, asReq, onAsReq, onPassword, onUsers, onColors, onLogout }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -33,7 +34,7 @@ export default function AccountMenu({ me, push, onPush, install, onInstall, hint
   return (
     <div className="acct" ref={box}>
       <button type="button" className="acct-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <Avatar name={me.label} color={me.staff ? '#3FA6D3' : '#8B95A1'} size={40} />
+        <Avatar name={me.label} color={me.color || (me.staff && me.staff !== '전체' ? teamColor(me.staff) : me.staff ? '#3FA6D3' : '#8B95A1')} size={40} />
         <span className="acct-nm"><b>{me.label}</b><small>{me.staff ? staffLabel(me.staff) : me.dept}</small></span>
         {push === 'on' && <span className="acct-bell" title="알림 켜짐"><Icon name="bell" size={15} /></span>}
       </button>
@@ -70,6 +71,11 @@ export default function AccountMenu({ me, push, onPush, install, onInstall, hint
           {install !== 'hidden' && (
             <button type="button" role="menuitem" className="acct-item" disabled={install === 'installed'} onClick={pick(onInstall)}>
               <Icon name="install" size={17} />{install === 'installed' ? '앱으로 열려 있어요' : '앱으로 설치 (바탕화면 · 작업표시줄)'}
+            </button>
+          )}
+          {me.isAdmin && onColors && (
+            <button type="button" role="menuitem" className="acct-item" onClick={pick(onColors)}>
+              <Icon name="palette" size={17} />일정표 색 · 내 대표 색<i className="acct-sw" style={{ '--c': me.color || (me.staff && me.staff !== '전체' ? teamColor(me.staff) : '#3FA6D3') }} aria-hidden="true" />
             </button>
           )}
           <button type="button" role="menuitem" className="acct-item" onClick={pick(onPassword)}><Icon name="key" size={17} />비밀번호 바꾸기</button>

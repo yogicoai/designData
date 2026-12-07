@@ -1769,3 +1769,42 @@ a.af-name:hover { color: var(--brand-ink); text-decoration: underline; }
   .wf-grid, .wf-grid.slim { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wf-more { grid-column: 1 / -1; justify-self: start; height: 34px; padding: 0 6px; }
 }
+
+/* 일정표 색 (12-07) — 담당 팀이 고르는 내 대표 색 · 팀 색 (components/ColorModal.jsx, 색 목록 lib/shared/colors.js PALETTE) */
+.acct-sw { flex: none; width: 14px; height: 14px; margin-left: auto; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px #fff, 0 0 0 3px color-mix(in srgb, var(--c) 35%, #fff); }
+.legend .lg-person { color: var(--fg-2); font-weight: 600; }
+.legend .lg-color { height: 26px; padding: 0 8px; gap: 4px; font-size: 12.5px; }
+.cl-box { display: grid; gap: 14px; width: min(640px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 18px 22px 22px; border-radius: var(--r-xl); background: #fff; box-shadow: var(--shadow-pop); text-align: left; outline: none; }
+.cl-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cl-head b { display: inline-flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; }
+.cl-head b .ico { color: var(--brand); }
+.cl-lead { margin: -4px 0 0; color: var(--muted); font-size: 14px; line-height: 1.65; white-space: pre-line; }
+.cl-sec { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.cl-sec h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0; font-size: 15.5px; font-weight: 700; }
+.cl-sec h3 small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.cl-prev { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 12px; border-radius: 5px; background: color-mix(in srgb, var(--c) 16%, #fff); box-shadow: inset 3px 0 0 var(--c); font-size: 13.5px; transition: background .15s; }
+.cl-prev .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.cl-prev .who { flex: none; padding: 0 8px; border-radius: 999px; background: #fff; color: color-mix(in srgb, var(--c) 58%, #191F28); font-size: 12px; font-weight: 600; line-height: 19px; }
+.cl-sws { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+.cl-sw { display: grid; justify-items: center; align-content: start; gap: 4px; min-width: 0; padding: 6px 2px 5px; border: 0; border-radius: 10px; background: none; font-size: 12.5px; color: var(--fg-2); cursor: pointer; }
+.cl-sw:hover:not(:disabled) { background: var(--fill); }
+.cl-sw[aria-busy="true"] { cursor: progress; }
+.cl-sw i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--c); color: #fff; font-style: normal; }
+.cl-sw[aria-checked="true"] i { box-shadow: 0 0 0 2.5px #fff, 0 0 0 4.5px var(--c); }
+.cl-sw[aria-checked="true"] span { font-weight: 700; color: var(--fg); }
+.cl-sw:disabled { cursor: not-allowed; }
+.cl-sw:disabled i { opacity: .25; }
+.cl-sw:disabled span { color: var(--faint); }
+.cl-sw small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; color: var(--muted); }
+.cl-sws.sm .cl-sw i { width: 26px; height: 26px; }
+.cl-sws.sm .cl-sw { font-size: 11.5px; }
+.cl-row { display: flex; }
+.cl-row .btn { gap: 6px; }
+.cl-row .btn[aria-pressed="true"]:disabled { opacity: 1; cursor: default; background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
+.cl-team { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.cl-tn { display: flex; align-items: center; font-size: 14px; font-weight: 700; }
+@media (max-width: 640px) {
+  .cl-sws { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .cl-team { grid-template-columns: 1fr auto; }
+  .cl-team .cl-sws { grid-column: 1 / -1; order: 3; }
+}

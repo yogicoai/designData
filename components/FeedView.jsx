@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Icon, Chip } from './ui';
 import { ReqTags } from './RequestRow';
 import { teamColor, TEAMS, TEAM_MAP } from '@/lib/shared/constants';
+import { colorOfName } from '@/lib/shared/colors';
 import { parse, fmt, fmtKst } from '@/lib/shared/dates';
 import { isDropped, isOpenStatus } from '@/lib/shared/model';
 import { formOf } from '@/lib/shared/forms';
@@ -73,7 +74,8 @@ export function ProgressBar({ r, rv, s, compact, noNow }) {
 
 /* 사람 색: 담당 팀이면 팀 색, 아니면 부서마다 다른 차분한 색 (12-04: 주황 · 분홍 뺌) */
 const DEPT_COLOR = { 마케팅디자인: '#3FA6D3', 온라인고객지원팀: '#3D8FA6', 영업: '#8A7A5C', 경영지원: '#4E9F8B', 임원: '#5F6B7A' };
-export const personColor = (p) => (p?.staff && p.staff !== '전체' ? teamColor(p.staff) : DEPT_COLOR[p?.team] || '#8B95A1');
+/* 이름 동그라미 색 = 담당 팀이 고른 대표 색(12-07) > 담당 팀 색 > 부서 색. label('이름 직급')만 있으면 그걸로 대표 색을 찾음 */
+export const personColor = (p) => (p?.staff && p.color) || colorOfName(p?.label) || (p?.staff && p.staff !== '전체' ? teamColor(p.staff) : DEPT_COLOR[p?.team] || '#8B95A1');
 
 /* 댓글 모두 보기 (12-04 오후 피드백: 상세 창을 열지 말고 카드 아래에 펼쳐서) — 상세의 글 목록을 한 줄로 펴서
    게시글 → 그 글의 재수정 요청 · 답글 순서로, 오래된 것부터 */
@@ -108,7 +110,7 @@ function FeedComments({ r, onZoom }) {
         const nMarks = (v.marks || []).length;
         return (
           <li key={v.id} className="fcm" style={{ '--d': Math.min(d, 2) }}>
-            <Avatar name={v.byName} color={personColor({ staff: v.staff })} size={30} />
+            <Avatar name={v.byName} color={personColor({ staff: v.staff, label: v.staff ? v.byName : '' })} size={30} />
             <div>
               <span className="fcm-h">
                 <b>{v.byName}</b>

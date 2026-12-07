@@ -13,6 +13,7 @@ import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
 import { canHideEvent, describeEvent, isBig } from '@/lib/shared/history';
 import { REV_STATES, revLabel, revIndex } from '@/lib/shared/revs';
 import { teamColor, teamsOf } from '@/lib/shared/constants';
+import { colorOfName } from '@/lib/shared/colors';
 import { api } from '@/lib/client/api';
 import { MAX_POST_FILES } from '@/lib/shared/files';
 import { useAttach, droppedFiles, busyText, FileRows, FileList } from './Attach';
@@ -22,7 +23,8 @@ import { catsFor, catLabel, isRevCat, TALK } from '@/lib/shared/posts';
 const MAX_IMG = 10;
 const POLL_MS = 20000;
 const staffTxt = (k) => (k === '전체' ? '마스터' : `${k} 담당`);
-const whoColor = (staff) => (staff && staff !== '전체' ? teamColor(staff) : staff ? '#3FA6D3' : '#8B95A1');
+/* 글쓴이 동그라미 — 담당 팀이면 고른 대표 색(12-07) > 팀 색 */
+const whoColor = (staff, byName) => (staff && colorOfName(byName)) || (staff && staff !== '전체' ? teamColor(staff) : staff ? '#3FA6D3' : '#8B95A1');
 
 /* ---------- 데이터: 열어 둔 동안 20초마다 · 열면 이 요청에 온 내 알림은 확인 ---------- */
 export function useActivity(r, rv, onRead) {
@@ -475,7 +477,7 @@ function Comment({ r, c, reload, toast }) {
   return (
     <li className={'cm' + (c.depth >= 2 ? ' d2' : '')}>
       <div className="cm-head">
-        <Avatar name={c.byName} color={whoColor(c.staff)} size={26} />
+        <Avatar name={c.byName} color={whoColor(c.staff, c.byName)} size={26} />
         <b>{c.byName}</b>{c.staff && <span className="cm-staff">{staffTxt(c.staff)}</span>}
         <span className="cm-at">{fmtKst(c.at)}</span>
         {mode !== 'edit' && <button type="button" className="linkbtn" onClick={() => setMode(mode === 'reply' ? '' : 'reply')}>답글</button>}
@@ -507,7 +509,7 @@ function Post({ r, p, me, reload, toast, onZoom, nested }) {
     <li className={'po' + (p.rev ? ' rev' : '') + (p.cat === TALK ? ' talk' : '') + (nested ? ' nested' : '')}>
       {nested && <div className="po-follow">↳ 다시 수정 요청</div>}
       <div className="po-head">
-        <Avatar name={p.byName} color={whoColor(p.staff)} size={42} />
+        <Avatar name={p.byName} color={whoColor(p.staff, p.byName)} size={42} />
         <b>{p.byName}</b>{p.staff && <span className="cm-staff">{staffTxt(p.staff)}</span>}
         <span className="po-at">{fmtKst(p.at)}</span>
         {p.cat !== TALK && <span className={'po-cat' + (p.rev ? ' rev' : '')}>{catLabel(p.cat)}{p.n ? ` · ${p.n}번째` : ''}</span>}

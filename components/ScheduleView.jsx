@@ -1,14 +1,16 @@
 'use client';
-/* 일정표 — 달력 / 타임라인. 디자인 · VMD · 개발 막대가 팀 색으로 함께 보임
+/* 일정표 — 달력 / 타임라인. 디자인 · VMD · 개발 막대가 함께 보임
+   12-07: 막대 색 = 담당자가 고른 대표 색 > 요청 팀 색 (lib/shared/colors.js — 같은 팀 사람끼리 나뉘어 보이게). 담당 팀은 범례 옆 [색 바꾸기]
    12-04 피드백: 막대 = 연한 팀 색 바탕 + 진한 글자(다른 화면과 같은 톤). 완료도 색 · 담당자 이름은 그대로 두고 ✓ 와 취소선만.
    보류 = 흰 바탕 + 팀 색 점선. 빨강 · 주황은 쓰지 않음(급한 것에만). [내 요청만] 으로 내가 올린 것만 볼 수 있음 */
 import { useEffect, useState } from 'react';
 import { Chip, Icon } from './ui';
 import { TEAMS, TEAM_MAP, teamColor } from '@/lib/shared/constants';
+import { barColorOf, colorOfName, peopleWithColor } from '@/lib/shared/colors';
 import { isDropped, statusLabel } from '@/lib/shared/model';
 import { WD, pad, ymd, parse, fmt, todayStr, firstOfMonth } from '@/lib/shared/dates';
 
-const barColor = (x) => teamColor(x.team);
+const barColor = barColorOf;
 /* 막대에 붙이는 클래스는 cbar- 로 시작하게 — 예전 ' rv' 가 수정 요청 상자 .rv 와 이름이 겹쳐 막대가 밀렸음(12-02) */
 const barCls = (x) => (x.s === 'done' ? ' cbar-fin' : x.s === 'hold' ? ' cbar-hold' : '');
 /* 협업 요청: 막대는 주 팀 색, 함께하는 팀은 막대 안 '+개발' 같은 작은 글자(팀 색) */
@@ -69,7 +71,7 @@ function Calendar({ month, ids, onOpen, empty }) {
               >
                 {s === 'done' && <Fin />}
                 <span className="t">{r.title}</span>
-                {coTeams(p.x).map((t) => <i key={t} className="co-tag" style={{ '--c2': TEAM_MAP[t].color }} title={`${t} 함께`}>{`+${t}`}</i>)}
+                {coTeams(p.x).map((t) => <i key={t} className="co-tag" style={{ '--c2': teamColor(t) }} title={`${t} 함께`}>{`+${t}`}</i>)}
                 <span className={'who' + (who ? '' : ' none')}>{s === 'hold' ? `보류 · ${who || '미배정'}` : who || '미배정'}</span>
                 {showDm && <span className="dm" style={{ left: at(dc) }} />}
               </button>
@@ -153,7 +155,7 @@ function Timeline({ month, rows, onOpen }) {
   );
 }
 
-export default function ScheduleView({ rows, onOpen }) {
+export default function ScheduleView({ rows, onOpen, onColors }) {
   const [mode, setMode] = useState('cal'); // 들어올 때는 항상 달력부터 (11-17)
   const [month, setMonth] = useState(() => firstOfMonth());
   const [whoSel, setWhoSel] = useState('');
@@ -179,7 +181,7 @@ export default function ScheduleView({ rows, onOpen }) {
         </div>
         <div className="who-wrap"><span className="who-lbl">담당자</span>
           <div className="fchips" role="group" aria-label="담당자">
-            {[['', '전체'], ...TEAMS.map((t) => [t.person, `${t.k} · ${t.person}`, t.color]), ...others.map((n) => [n, n]), ['__none', '미배정']].map(([v, l, col]) => (
+            {[['', '전체'], ...TEAMS.map((t) => [t.person, `${t.k} · ${t.person}`, colorOfName(t.person) || teamColor(t.k)]), ...others.map((n) => [n, n, colorOfName(n)]), ['__none', '미배정']].map(([v, l, col]) => (
               <button key={v || 'all'} type="button" aria-pressed={String(whoSel === v)} onClick={() => setWhoSel(v)}>{col && <i className="tdot" style={{ '--c': col }} />}{l}</button>
             ))}
           </div>
@@ -193,10 +195,13 @@ export default function ScheduleView({ rows, onOpen }) {
           <button type="button" className="btn ghost" onClick={() => setMonth(firstOfMonth())}>오늘</button>
         </div>
         <div className="legend" aria-label="막대 보는 법">
-          {TEAMS.map((t) => <span key={t.k}><i style={{ '--c': t.color }} />{t.k}</span>)}
+          {TEAMS.map((t) => <span key={t.k}><i style={{ '--c': teamColor(t.k) }} />{t.k}</span>)}
+          {/* 대표 색을 고른 사람 (막대는 담당자 색이 팀 색보다 먼저) */}
+          {peopleWithColor().map((p) => <span key={p.id || p.name} className="lg-person"><i style={{ '--c': p.color }} />{p.name}</span>)}
           <span><i className="fin"><Icon name="check" size={13} /></i><s>완료</s></span>
           <span><i className="hold" />보류</span>
           <span><i className="dia" />시안</span><span><i className="live" />라이브</span>
+          {onColors && <button type="button" className="btn ghost sm lg-color" onClick={onColors}><Icon name="palette" size={16} />색 바꾸기</button>}
         </div>
       </div>
       {mode === 'cal' ? (
@@ -207,7 +212,7 @@ export default function ScheduleView({ rows, onOpen }) {
       ) : (
         <Timeline month={month} rows={ids} onOpen={onOpen} />
       )}
-      <p className="gnote hint-long">{'막대는 작업을 시작한 날부터 라이브 날짜까지예요.\n막대 색은 요청한 팀, ◆ 는 시안을 공유하는 날이에요.\n막대를 누르면 자세한 내용이 열려요.'}</p>
+      <p className="gnote hint-long">{'막대는 작업을 시작한 날부터 라이브 날짜까지예요.\n막대 색은 담당자가 고른 대표 색이에요. 고르지 않았으면 요청한 팀 색이에요.\n◆ 는 시안을 공유하는 날, 막대를 누르면 자세한 내용이 열려요.'}</p>
     </section>
   );
 }

@@ -13,6 +13,9 @@ import ArchiveView from './ArchiveView';
 import UsersEditor from './UsersEditor';
 import LoginScreen, { PasswordFields } from './LoginScreen';
 import AccountMenu from './AccountMenu';
+import ColorModal from './ColorModal';
+import { setTeamColors } from '@/lib/shared/constants';
+import { setPeopleColors } from '@/lib/shared/colors';
 import NoticeBell from './NoticeBell';
 import ConfirmTodo from './ConfirmTodo';
 import ReportView from './ReportView';
@@ -84,6 +87,8 @@ export default function DeskApp() {
       setMe(j.me);
       if (j.mustChange) { setAuth('change'); return; }
       rev.current = j.rev;
+      // 팀 색 · 사람 대표 색은 그리기 전에 넣어 둠 (12-07 — 화면 어디서나 teamColor · colorOfName 으로 읽음)
+      if (!j.unchanged) { setTeamColors(j.teamColors); setPeopleColors(j.roster); }
       if (!j.unchanged) setData({ loaded: true, requests: j.requests, reviews: j.reviews, roster: j.roster, notices: j.notices || { unread: 0, items: [] } });
       setAuth('ok');
       setBanner((b) => (b.startsWith('요청 데이터') ? '' : b));
@@ -395,6 +400,7 @@ export default function DeskApp() {
             onHints={toggleHints}
             onPassword={() => setPanel('password')}
             onUsers={() => { setOpenId(null); setPanel('users'); }}
+            onColors={() => setPanel('colors')}
             onLogout={logout}
           />
           {/* 프로젝트 머리: 아이콘 · 이름 · 설명 + 오른쪽 [업무 요청하기] (탭은 아래 .tabbar — 위에 붙어 따라옴)
@@ -447,7 +453,7 @@ export default function DeskApp() {
           {view === 'feed' && <FeedView key={'f' + home} rows={rows} roster={data.roster} me={me} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} toast={toast} onChanged={() => refresh(true)} onZoom={setZoom} />}
           {view === 'mine' && <MyWorkView key={'m' + home} rows={rows} me={me} loaded={data.loaded} onOpen={openDrawer} />}
           {view === 'list' && <ListView key={'l' + home} rows={rows} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} />}
-          {view === 'schedule' && <ScheduleView key={'s' + home} rows={rows} onOpen={openDrawer} />}
+          {view === 'schedule' && <ScheduleView key={'s' + home} rows={rows} onOpen={openDrawer} onColors={me.isAdmin ? () => setPanel('colors') : null} />}
           {view === 'archive' && me.isAdmin && <ArchiveView key={'a' + home} rows={rows} onOpen={openDrawer} onExport={onExport} />}
           {view === 'report' && me.report && <ReportView key={'r' + home} onOpen={openDrawer} />}
         </main>
@@ -501,6 +507,7 @@ export default function DeskApp() {
           </div>
         </div>
       )}
+      {panel === 'colors' && realMe.isAdmin && <ColorModal me={realMe} roster={data.roster} onClose={() => setPanel(null)} onSaved={() => refresh(true)} toast={toast} />}
       {guide && <GuideModal me={me} rows={rows} onClose={() => setGuide(false)} onOpen={openDrawer} />}
       {alert && <AlertBox title={alert.title} msg={alert.msg} onClose={() => setAlert(null)} />}
       <Lightbox src={zoom} onClose={() => setZoom(null)} toast={toast} />

@@ -7,6 +7,8 @@ import { myNotices, noticeRev } from '@/lib/server/notices';
 import { store } from '@/lib/server/storage';
 import { aiEnabled } from '@/lib/server/ai';
 import { canReport } from '@/lib/server/report';
+import { teamColorsDoc } from '@/lib/server/colors';
+import { normColor } from '@/lib/shared/colors';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,12 +28,13 @@ export const GET = handle(async (req) => {
     ai: aiEnabled(), // 간단 요청 'AI로 정리하기' 버튼
     site: process.env.SITE_URL || '', // Flow 에 붙일 요청 링크의 주소 (비우면 지금 연 주소)
     report: canReport(session), // 리포트 버튼 (담당 팀 · 마스터 · 임원)
+    color: session.staff ? normColor(u.color) : '', // 내 대표 색 (12-07, 담당 팀만 — 안 골랐으면 팀 색)
     ...(session.isAdmin ? { tempPw: TEMP_PASSWORD() } : {}), // 계정 관리 화면 안내용
   };
   if (u.tmp) return json(session, { rev: '', me, mustChange: true });
 
   const db = await getDb();
-  const [lastReq, nReq, lastRev, nRev, lastUser, nUser, nRevMine] = await Promise.all([
+  const [lastReq, nReq, lastRev, nRev, lastUser, nUser, nRevMine, colors] = await Promise.all([
     db.collection('requests').find({}, { projection: { updatedAt: 1 } }).sort({ updatedAt: -1 }).limit(1).next(),
     db.collection('requests').countDocuments({}),
     db.collection('reviews').find({}, { projection: { updatedAt: 1 } }).sort({ updatedAt: -1 }).limit(1).next(),
@@ -39,8 +42,9 @@ export const GET = handle(async (req) => {
     db.collection('users').find({}, { projection: { updatedAt: 1 } }).sort({ updatedAt: -1 }).limit(1).next(),
     db.collection('users').countDocuments({}),
     noticeRev(db, session.uid), // 내 알림함이 바뀌면(새 알림 · 확인) 다시 받음
+    teamColorsDoc(db), // 팀 색 (12-07 — 담당 팀이 바꾸면 모두 다시 받음)
   ]);
-  const rev = [lastReq?.updatedAt || '', nReq, lastRev?.updatedAt || '', nRev, lastUser?.updatedAt || '', nUser, nRevMine, session.uid, session.staff || '-'].join('|');
+  const rev = [lastReq?.updatedAt || '', nReq, lastRev?.updatedAt || '', nRev, lastUser?.updatedAt || '', nUser, nRevMine, colors.at, session.uid, session.staff || '-'].join('|');
   if (req.nextUrl.searchParams.get('rev') === rev) return json(session, { rev, me, unchanged: true });
 
   const [requests, reviews, users, notices] = await Promise.all([
@@ -55,6 +59,7 @@ export const GET = handle(async (req) => {
     requests: requests.map((r) => publicRequest(r, session.uid)),
     reviews: Object.fromEntries(reviews.map(({ _id, ...rv }) => [_id, rv])),
     roster: rosterOf(users, session.isAdmin),
+    teamColors: colors.teams, // 바꾼 팀 색만 (나머지는 기본 색)
     notices,
   });
 });
