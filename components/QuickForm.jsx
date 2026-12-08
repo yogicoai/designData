@@ -1,6 +1,7 @@
 'use client';
 /* 간단 요청 (2026-12-01) — 사이트 문구 수정 · 배너 교체 · 오류 수정처럼 작은 일. 한 화면이면 끝남.
-   팀 고르기 → 할 일 한두 줄(+ 캡처 붙여 넣기) → 언제까지 → 보내기. 'AI로 정리하기'를 누르면 제목 · 어디 · 지금 · 바꿀 것으로 나눠 주고,
+   요청 부서(팀) → 제목 → 요청 내용 한두 줄(+ 캡처 붙여 넣기) → 완료 요청 날짜 → 보내기.
+   12-08 동료: 제목은 '요청 내용' 위 · 필수(Flow 처럼) · 문구는 프로젝트 요청처럼 짧게(요청 부서 · 요청 내용 · 완료 요청 날짜). 'AI로 정리하기'를 누르면 제목 · 어디 · 지금 · 바꿀 것으로 나눠 주고,
    빠진 걸 짧게 묻고, 큰 일이면 프로젝트 요청을 권함 (ANTHROPIC_API_KEY 가 있을 때만 버튼이 보임).
    쓰던 내용은 이 브라우저에 임시 저장 (QUICK_KEY) */
 import { useEffect, useRef, useState } from 'react';
@@ -76,7 +77,7 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
   });
 
   async function runAi() {
-    if (text.trim().length < 3) { setErr({ text: '무엇을 해 드릴지 먼저 적어 주세요.' }); document.getElementById('q-text')?.focus(); return; }
+    if (text.trim().length < 3) { setErr({ text: '요청 내용을 먼저 적어 주세요.' }); document.getElementById('q-text')?.focus(); return; }
     setAiBusy(true);
     try {
       const { draft } = await api('/api/ai/quick', { method: 'POST', body: { text: text.trim(), team, due: live } });
@@ -103,13 +104,14 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
   async function submit(e) {
     e.preventDefault();
     const bad = {};
-    if (!team) bad.team = '요청할 팀을 골라 주세요.';
-    if (!text.trim()) bad.text = '무엇을 해 드릴지 적어 주세요.';
-    if (!live) bad.live = '언제까지인지 골라 주세요.';
+    if (!team) bad.team = '요청 부서를 골라 주세요.';
+    if (!title.trim()) bad.title = '제목을 적어 주세요.';
+    if (!text.trim()) bad.text = '요청 내용을 적어 주세요.';
+    if (!live) bad.live = '완료 요청 날짜를 골라 주세요.';
     else if ((!orig || live !== orig.live) && live < today) bad.live = '오늘 이후 날짜로 골라 주세요.';
     if (Object.keys(bad).length) {
       setErr(bad);
-      setTimeout(() => { const el = document.getElementById(bad.team ? 'q-teams' : bad.text ? 'q-text' : 'q-live'); el?.scrollIntoView({ block: 'center' }); el?.focus(); }, 0);
+      setTimeout(() => { const el = document.getElementById(bad.team ? 'q-teams' : bad.title ? 'q-title' : bad.text ? 'q-text' : 'q-live'); el?.scrollIntoView({ block: 'center' }); el?.focus(); }, 0);
       return;
     }
     if (at.busy) { toast('파일을 올리는 중이에요. 다 올라가면 다시 눌러 주세요.'); return; }
@@ -145,9 +147,10 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
     >
       <div className="wz-body q-body">
         <div className={'f' + (err.team ? ' invalid' : '')}>
-          <span className="lbl">어느 팀에 요청할까요?<span className="req">*</span></span>
+          <span className="lbl">요청 부서<span className="req">*</span></span>
           <TeamPicker id="q-teams" value={teams} onChange={(v) => { setTeams(v); setErr({}); }} roster={roster} toast={toast} />
-          {err.team ? <span className="err">{err.team}</span> : <span className="hint hint-long">{'두 팀이 같이 해야 하면 두 팀을 골라 주세요.\n먼저 고른 팀이 주 담당이에요.'}</span>}
+          {/* 고르는 법이라 '설명 글 보기'를 꺼도 늘 보임 (12-08) */}
+          {err.team ? <span className="err">{err.team}</span> : <span className="hint">{'두 팀이 같이 해야 하면 두 팀을 골라 주세요.\n먼저 고른 팀이 주 담당이에요.'}</span>}
         </div>
 
         {me.isAdmin && !editing && (
@@ -164,13 +167,19 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
           </div>
         )}
 
+        <div className={'f' + (err.title ? ' invalid' : '')}>
+          <label htmlFor="q-title">제목<span className="req">*</span></label>
+          <input id="q-title" type="text" value={title} placeholder="예) 자사몰 메인 배너 오타 수정" onChange={(e) => { setTitle(e.target.value); if (err.title) setErr({}); }} />
+          {err.title && <span className="err">{err.title}</span>}
+        </div>
+
         <div className={'f' + (err.text ? ' invalid' : '')}>
-          <label htmlFor="q-text">무엇을 해 드릴까요?<span className="req">*</span></label>
+          <label htmlFor="q-text">요청 내용<span className="req">*</span></label>
           <textarea
             id="q-text"
             value={text}
             onChange={(e) => { setText(e.target.value); if (err.text) setErr({}); }}
-            placeholder={'한두 줄이면 돼요. 캡처는 Ctrl+V 로 붙여 넣어요.\n예) 자사몰 메인 배너 오타\n‘겨울엔요기보’ → ‘겨울엔 요기보’'}
+            placeholder={'한두 줄이면 돼요. 캡처는 Ctrl+V 로 붙여 넣어요.\n예) 메인 배너 두 번째 장 문구\n‘겨울엔요기보’ → ‘겨울엔 요기보’'}
           />
           {err.text && <span className="err">{err.text}</span>}
           {marks.length > 0 && <MarksBlock marks={marks} onZoom={onZoom} />}
@@ -226,7 +235,7 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
 
         <div className="q-row">
           <div className={'f' + (err.live ? ' invalid' : '')}>
-            <label htmlFor="q-live">언제까지 필요한가요?<span className="req">*</span></label>
+            <label htmlFor="q-live">완료 요청 날짜<span className="req">*</span></label>
             <input id="q-live" type="date" value={live} min={today} onChange={(e) => { setLive(e.target.value); if (err.live) setErr({}); }} />
             <div className="q-days">
               {quickDays(today).map(([l, v]) => (
@@ -234,10 +243,6 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
               ))}
             </div>
             {err.live && <span className="err">{err.live}</span>}
-          </div>
-          <div className="f">
-            <label htmlFor="q-title">제목 <span className="opt">(선택)</span></label>
-            <input id="q-title" type="text" value={title} placeholder="비워 두면 첫 줄로 정해져요" onChange={(e) => setTitle(e.target.value)} />
           </div>
         </div>
       </div>

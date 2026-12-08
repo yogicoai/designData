@@ -6,13 +6,31 @@ import { RefImg } from './ui';
 import { MarksBlock } from './MarkEditor';
 import { FileList } from './Attach';
 import { sanitizeHtml } from '@/lib/client/sanitize';
-import { formOf } from '@/lib/shared/forms';
+import { formOf, aimLabel } from '@/lib/shared/forms';
 import { fmt } from '@/lib/shared/dates';
 import { chList } from '@/lib/shared/model';
 import { teamsOf } from '@/lib/shared/constants';
+import { shopNo } from '@/lib/shared/shop';
 
 function linkify(txt) {
   return (txt || '').split(/(https?:\/\/[^\s]+)/g).map((p, i) => (i % 2 ? <a key={i} href={p} target="_blank" rel="noopener">{p}</a> : p));
+}
+
+/* 대표 상품 줄 (12-07) — 자사몰 사진이 있으면 앞에(누르면 자사몰 상품 페이지, 12-08).
+   자사몰 주소는 한글이 %EC… 로 길게 나와서 '자사몰 상품 페이지'로 줄여 보여 줌 */
+function HeroItem({ p, i, n }) {
+  const url = (p.code || '').match(/https?:\/\/[^\s]+/)?.[0] || '';
+  // 자사몰에서 사진이 바뀌거나 지워지면 칸째 숨김 (.dh-img 가 display:block 이라 hidden 속성 대신 style)
+  const img = p.img && <img src={p.img} alt={`${p.name} 상품 사진`} loading="lazy" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.parentNode.style.display = 'none'; }} />;
+  return (
+    <li>
+      {img && (url ? <a className="dh-img" href={url} target="_blank" rel="noopener noreferrer" title="자사몰 상품 페이지 열기">{img}</a> : <span className="dh-img">{img}</span>)}
+      <span className="dh-txt">
+        {n > 1 && <em>{i ? i + 1 : '메인'}</em>}<b>{p.name}</b>{p.color && <span>{p.color}</span>}
+        {p.code && <small>{p.code.split(/(https?:\/\/[^\s]+)/g).map((s, k) => (k % 2 ? <a key={k} href={s} target="_blank" rel="noopener">{shopNo(s) ? '자사몰 상품 페이지' : s}</a> : s))}</small>}
+      </span>
+    </li>
+  );
 }
 
 function KV({ pairs }) {
@@ -53,8 +71,8 @@ export default function RequestBody({ r, toast, onZoom }) {
     <div className="fp-sec" key="aim">
       <KV pairs={[
         [cfg.place?.label || '설치 장소', r.place],
-        [cfg.goal.label, r.goal],
-        [cfg.target.label, r.target],
+        [aimLabel(r.team, 'goal'), r.goal],
+        [aimLabel(r.team, 'target'), r.target],
         [cfg.copy?.label || '필수 문구', r.copy],
         ['촉박 사유', r.urgent],
         ['미팅 희망', r.meet ? '시작하기 전에 미팅을 원해요' : ''],
@@ -71,6 +89,12 @@ export default function RequestBody({ r, toast, onZoom }) {
           ['희망 일정', [r.draft ? `${cfg.draft.short} ${fmt(r.draft)}` : '', r.live ? `${cfg.live.short} ${fmt(r.live)}` : ''].filter(Boolean).join(' · ')],
           ['요청한 팀', tl.join(' + ')],
           ['유형', [r.type, quick ? '' : chList(r).join(', ')].filter(Boolean).join(' · ')],
+          // 대표 상품 (12-07 프로모션 · 이벤트) — 첫 줄 = 메인
+          [cfg.hero?.label || '대표 상품', r.products?.length ? (
+            <ol className="dheroes">
+              {r.products.map((p, i) => <HeroItem key={i} p={p} i={i} n={r.products.length} />)}
+            </ol>
+          ) : null],
         ]} />
       </div>
       {quick ? plan : aim}

@@ -173,6 +173,34 @@ textarea { resize: vertical; min-height: 96px; line-height: 1.6; }
 .it .x:hover { color: var(--warn); background: var(--warn-soft); }
 .items-empty { padding: 20px; font-size: 14px; line-height: 1.65; color: var(--faint); text-align: center; background: var(--fill-2); white-space: pre-line; }
 .items-sum { font-size: 13px; color: var(--brand-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* 대표 상품 (12-07 프로모션 · 이벤트) — 산출물 줄과 같은 모양, 첫 줄 = 메인 */
+.hero-note { margin: 0; padding: 10px 14px; border-radius: var(--r); background: var(--brand-soft); color: var(--brand-ink); font-size: 13.5px; font-weight: 500; line-height: 1.65; white-space: pre-line; }
+.hero-row { display: grid; grid-template-columns: 36px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.4fr) 32px; gap: 8px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--line-3); background: #fff; }
+.hero-row:first-child { border-top: 0; }
+.hero-row.head { background: var(--fill-2); font-size: 12.5px; font-weight: 600; color: var(--faint); padding-block: 8px; }
+.hero-row .idx { font-size: 12.5px; font-weight: 600; color: var(--faint); font-variant-numeric: tabular-nums; }
+.hero-row.head + .hero-row .idx { color: var(--brand-ink); }
+.hero-row input { padding: 9px 11px; font-size: 14px; border-radius: 10px; }
+.hero-row .x { border: 0; background: none; color: var(--faint-2); font-size: 15px; padding: 6px; border-radius: 8px; }
+.hero-row .x:hover { color: var(--warn); background: var(--warn-soft); }
+.hero-add { align-self: flex-start; }
+/* 자사몰 링크로 읽은 사진 · 상품명 (12-08) — 그 줄 입력 칸 아래 */
+.hero-shop { grid-column: 2 / 5; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.hero-shop img { flex: none; width: 48px; height: 48px; object-fit: contain; border-radius: 8px; border: 1px solid var(--line-2); background: #fff; }
+.hero-shop b { font-weight: 600; color: var(--fg); }
+.hero-shop.fail { color: var(--faint); }
+.hero-shop .hs-name { font-size: 13px; }
+/* 상세 [요청서]의 대표 상품 */
+.dheroes { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.dheroes li { display: flex; align-items: center; gap: 12px; }
+.dh-txt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.dh-img { flex: none; display: block; width: 56px; height: 56px; border-radius: 10px; border: 1px solid var(--line-2); background: #fff; overflow: hidden; }
+.dh-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
+a.dh-img:hover { border-color: var(--brand); }
+.dheroes em { font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--faint); background: var(--fill); border-radius: 6px; padding: 1px 6px; }
+.dheroes li:first-child em { color: var(--brand-ink); background: var(--brand-soft); }
+.dheroes b { font-weight: 600; color: var(--fg); }
+.dheroes small { font-size: 12.5px; color: var(--faint); overflow-wrap: anywhere; }
 .drop { border: 1.5px dashed var(--line); border-radius: var(--r-l); padding: 22px; text-align: center; color: var(--faint); font-size: 14px; background: var(--fill-2); cursor: pointer; line-height: 1.6; transition: all .15s; }
 .drop b { color: var(--fg-2); font-weight: 600; }
 .drop:hover { border-color: var(--faint-2); }
@@ -522,12 +550,19 @@ dl.kv dd a { color: var(--brand-ink); }
   .it .qty { grid-column: 2; grid-row: 1; }
   .it .x { grid-column: 3; grid-row: 1; }
   .it .sz, .it .nt { grid-column: 1 / -1; }
+  .hero-row { grid-template-columns: 1fr 36px; row-gap: 6px; }
+  .hero-row.head { display: none; }
+  .hero-row .idx { grid-column: 1; grid-row: 1; }
+  .hero-row .x, .hero-row > span:last-child { grid-column: 2; grid-row: 1; }
+  .hero-row input, .hero-shop { grid-column: 1 / -1; }
   .toolbar input { flex: 1 1 100%; }
   .toolbar select { flex: 1 1 0; min-width: 0; }
   .rows { border: 0; background: none; display: grid; gap: 10px; border-radius: 0; overflow: visible; }
   .row.head { display: none; }
-  .row { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "no no chip" "main main main" "dept dept dept" "d1 d2 who"; gap: 6px 8px; padding: 16px; border: 0; border-radius: var(--r-l); background: var(--fill-2); }
-  .row:hover { background: var(--fill); }
+  /* 12-08 동료: 폰에서 목록 상자(회색 면)가 위 상태 칸과 겹쳐 보임 → 회색 선 + 면 #F5F5F5, 안쪽 시안 · 라이브 · 담당 칸은 색 선 · 높이 같게 */
+  .row { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "no no chip" "main main main" "dept dept dept" "d1 d2 who"; gap: 6px 8px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-l); background: #F5F5F5; }
+  .row:first-child { border-top: 1px solid var(--line); }
+  .row:hover { background: #EFEFEF; }
   .row .no { grid-area: no; align-self: center; }
   .row .chipcell { grid-area: chip; justify-self: end; }
   .row .main { grid-area: main; }
@@ -536,7 +571,8 @@ dl.kv dd a { color: var(--brand-ink); }
   .row .dept { grid-area: dept; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
   .row .d1 small { display: block; }
   .row .d1 { grid-area: d1; } .row .d2 { grid-area: d2; } .row .who { grid-area: who; }
-  .row .d1, .row .d2, .row .who { display: flex; flex-direction: column; gap: 2px; background: #fff; border-radius: 10px; padding: 8px 10px; margin-top: 6px; font-size: 14px; }
+  .row .d1, .row .d2, .row .who { display: flex; flex-direction: column; justify-content: flex-start; align-self: stretch; gap: 2px; background: #fff; border: 1px solid color-mix(in srgb, var(--brand) 38%, #fff); border-radius: 10px; padding: 8px 10px; margin-top: 6px; font-size: 14px; }
+  .row .d2.late { border-color: color-mix(in srgb, var(--warn) 45%, #fff); } /* 라이브가 지났으면 빨간 선 (빨강은 지남 · 촉박에만) */
   .row .who .mcap { display: block; font-size: 11.5px; font-weight: 500; color: var(--faint); }
   .row .mpre { display: inline; } .row .dk { display: none; }
   .row .d small { white-space: nowrap; }
@@ -881,7 +917,7 @@ button.rm { cursor: pointer; }
 .as-req .btn { flex: none; background: #fff; color: var(--brand-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 40%, #fff); }
 
 /* 사람 아이콘: 이름 · 직함 */
-.av { display: inline-grid; place-content: center; justify-items: center; flex: none; border-radius: 50%; background: color-mix(in srgb, var(--ac) 14%, #fff); color: color-mix(in srgb, var(--ac) 52%, #191F28); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ac) 35%, #fff); line-height: 1.05; text-align: center; overflow: hidden; }
+.av { --ac: #8B95A1; /* 이름 동그라미는 모두 회색 (12-08) */ display: inline-grid; place-content: center; justify-items: center; flex: none; border-radius: 50%; background: color-mix(in srgb, var(--ac) 14%, #fff); color: color-mix(in srgb, var(--ac) 52%, #191F28); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ac) 35%, #fff); line-height: 1.05; text-align: center; overflow: hidden; }
 .av b { font-weight: 700; letter-spacing: -0.04em; white-space: nowrap; }
 .av small { font-weight: 600; opacity: .8; white-space: nowrap; letter-spacing: -0.03em; margin-top: 1px; }
 

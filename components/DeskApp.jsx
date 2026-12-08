@@ -450,7 +450,7 @@ export default function DeskApp() {
         )}
         <div className="banner" hidden={!banner}>{banner}</div>
         <main>
-          {view === 'feed' && <FeedView key={'f' + home} rows={rows} roster={data.roster} me={me} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} toast={toast} onChanged={() => refresh(true)} onZoom={setZoom} />}
+          {view === 'feed' && <FeedView key={'f' + home} rows={rows} me={me} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} toast={toast} onChanged={() => refresh(true)} onZoom={setZoom} />}
           {view === 'mine' && <MyWorkView key={'m' + home} rows={rows} me={me} loaded={data.loaded} onOpen={openDrawer} />}
           {view === 'list' && <ListView key={'l' + home} rows={rows} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} />}
           {view === 'schedule' && <ScheduleView key={'s' + home} rows={rows} onOpen={openDrawer} onColors={me.isAdmin ? () => setPanel('colors') : null} />}

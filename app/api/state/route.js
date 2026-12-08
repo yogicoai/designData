@@ -8,7 +8,7 @@ import { store } from '@/lib/server/storage';
 import { aiEnabled } from '@/lib/server/ai';
 import { canReport } from '@/lib/server/report';
 import { teamColorsDoc } from '@/lib/server/colors';
-import { normColor } from '@/lib/shared/colors';
+import { normColor, ownsColor } from '@/lib/shared/colors';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +28,7 @@ export const GET = handle(async (req) => {
     ai: aiEnabled(), // 간단 요청 'AI로 정리하기' 버튼
     site: process.env.SITE_URL || '', // Flow 에 붙일 요청 링크의 주소 (비우면 지금 연 주소)
     report: canReport(session), // 리포트 버튼 (담당 팀 · 마스터 · 임원)
-    color: session.staff ? normColor(u.color) : '', // 내 대표 색 (12-07, 담당 팀만 — 안 골랐으면 팀 색)
+    color: ownsColor(session.staff) ? normColor(u.color) : '', // 내 대표 색 (12-07, 담당 팀만 · 마스터 빼고 — 안 골랐으면 팀 색)
     ...(session.isAdmin ? { tempPw: TEMP_PASSWORD() } : {}), // 계정 관리 화면 안내용
   };
   if (u.tmp) return json(session, { rev: '', me, mustChange: true });

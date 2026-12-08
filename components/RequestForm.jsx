@@ -13,7 +13,8 @@ import { MAX_FILES } from '@/lib/shared/files';
 import { useAttach, attachOf, droppedFiles, busyText, FileRows } from './Attach';
 import TeamPicker from './TeamPicker';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
-import { formOf } from '@/lib/shared/forms';
+import { formOf, heroOn, heroText } from '@/lib/shared/forms';
+import { shopNo } from '@/lib/shared/shop';
 import { josa } from '@/lib/shared/josa';
 import { bizDays, todayStr, fmt, pad } from '@/lib/shared/dates';
 
@@ -22,9 +23,13 @@ const TEXT_KEYS = ['place', 'title', 'channelEtc', 'goal', 'target', 'copy', 'dr
 const personLabel = (p) => `${p.name} ${p.title}`;
 let keySeq = 0;
 const nextKey = () => 'k' + ++keySeq;
+/* 대표 상품 한 줄 (12-07) — 예전 임시저장 · 요청엔 칸이 빠져 있을 수 있어 늘 세 칸을 채워 둠.
+   img = 자사몰 상품 사진(12-08, 저장됨) · _no 읽은 상품 번호 · _look ''|busy|ok|fail · _colors 색 옵션 · _pname 자사몰 상품명 · _msg (화면에만) */
+const heroRow = (x = {}) => ({ _k: nextKey(), name: String(x.name || ''), color: String(x.color || ''), code: String(x.code || ''), img: String(x.img || ''), _no: '', _look: '', _colors: [], _pname: '', _msg: '' });
+const heroFilled = (list) => list.filter((x) => x.name.trim() || x.color.trim() || x.code.trim());
 
 /* 빠진 칸 → 그 칸이 있는 단계 (순서 = 먼저 알려 줄 순서) */
-const STEP_OF = { 'f-team': 'team', 'f-dept': 'base', 'f-name': 'base', 'f-title': 'base', 'f-type': 'base', 'f-place': 'base', 'f-channel-etc': 'base', 'f-goal': 'plan', 'f-plan': 'plan', items: 'items', 'f-draft': 'date', 'f-live': 'date', 'f-urgent': 'date' };
+const STEP_OF = { 'f-team': 'team', 'f-dept': 'base', 'f-name': 'base', 'f-title': 'base', 'f-type': 'base', 'f-place': 'base', 'f-channel-etc': 'base', 'f-goal': 'plan', 'f-hero': 'plan', 'f-plan': 'plan', items: 'items', 'f-draft': 'date', 'f-live': 'date', 'f-urgent': 'date' };
 const ERR_ORDER = Object.keys(STEP_OF);
 
 const stepsOf = (cfg, editing) => [
@@ -38,7 +43,7 @@ const stepsOf = (cfg, editing) => [
 ];
 
 /* 빠지거나 잘못된 칸 { 칸 id: 안내 } */
-function problems({ f, items, hasPlan, cfg, showEtc, orig }) {
+function problems({ f, items, prods, hasPlan, cfg, showEtc, orig }) {
   const t = (k) => String(f[k] || '').trim();
   const bad = {};
   if (!teamsOf(f).length) bad['f-team'] = '요청할 팀을 골라 주세요.';
@@ -48,7 +53,12 @@ function problems({ f, items, hasPlan, cfg, showEtc, orig }) {
   if (!f.type) bad['f-type'] = '요청 유형을 하나 골라 주세요.';
   if (cfg.place && !t('place')) bad['f-place'] = `${josa(cfg.place.label, '을')} 적어 주세요.`;
   if (cfg.chips && f.channels.includes('기타') && !t('channelEtc')) bad['f-channel-etc'] = `기타 ${cfg.chips.label} 이름을 적어 주세요.`;
-  if (!t('goal')) bad['f-goal'] = `${josa(cfg.goal.label, '을')} 적어 주세요.`;
+  if (cfg.goal && !t('goal')) bad['f-goal'] = `${josa(cfg.goal.label, '을')} 적어 주세요.`; // 디자인 · VMD 는 칸 없음 (12-08)
+  if (heroOn(cfg, f.type)) { // 프로모션 · 이벤트 = 대표 상품 필수 (12-07)
+    const filled = heroFilled(prods);
+    if (!filled.length) bad['f-hero'] = `${josa(cfg.hero.label, '을')} 하나 이상 적어 주세요.`;
+    else if (filled.some((x) => !x.name.trim())) bad['f-hero'] = '상품명이 빠진 줄이 있어요.';
+  }
   if (!hasPlan) bad['f-plan'] = `${josa(cfg.plan.label, '을')} 적어 주세요.`;
   if (cfg.step3 && !items.length) bad.items = `${josa(cfg.items.label, '을')} 하나 이상 넣어 주세요.`;
   else if (cfg.step3 && items.some((x) => !x.kind)) bad.items = '종류를 고르지 않은 줄이 있어요.';
@@ -85,6 +95,7 @@ function fromData(d) {
 export default function RequestForm({ active, me, roster, editing, seed, onBack, onHas, onCancelEdit, onEditSaved, onSent, toast, onZoom }) {
   const [f, setF] = useState(EMPTY);
   const [items, setItems] = useState([]);
+  const [prods, setProds] = useState([]); // 대표 상품 (12-07)
   const at = useAttach({ role: 'ref', toast }); // 첨부 = 이미지(썸네일 · 위치 표시) + 그 밖의 파일(줄)
   const refImgs = at.imgs;
   const [hasPlan, setHasPlan] = useState(false); // 기획안에 글이 있는지 (편집기는 state 밖이라 따로 셈)
@@ -106,6 +117,7 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   const [marking, setMarking] = useState(null);
 
   const cfg = formOf(f.team);
+  const hero = heroOn(cfg, f.type); // 대표 상품 칸이 나오는 유형(프로모션 · 이벤트)인지
   // 고른 팀 목록 — 예전 임시저장·화면 상태엔 teams 가 없을 수 있어 team 으로 채움 (12-02: 고치는 중 열려 있던 화면이 멈춘 적 있음)
   const fTeams = teamsOf(f);
   const deptList = roster.filter((p) => p.team === f.dept);
@@ -116,11 +128,11 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   const steps = stepsOf(cfg, !!editing);
   const cur = steps[Math.min(step, steps.length - 1)];
   const last = step >= steps.length - 1;
-  const all = problems({ f, items, hasPlan, cfg, showEtc, orig: editing?.orig });
+  const all = problems({ f, items, prods, hasPlan, cfg, showEtc, orig: editing?.orig });
   const badStep = (k) => Object.keys(all).some((x) => STEP_OF[x] === k);
   const firstBad = steps.findIndex((s) => badStep(s.k));
   const reach = firstBad < 0 ? steps.length - 1 : firstBad; // 빠진 칸 없이 채운 데까지
-  const dirty = !!(fTeams.length || f.title.trim() || f.type || f.goal.trim() || f.target.trim() || f.copy.trim() || f.live || f.draft || f.files.trim() || f.ref.trim() || items.length || refImgs.length || at.files.length || hasPlan);
+  const dirty = !!(fTeams.length || f.title.trim() || f.type || f.goal.trim() || f.target.trim() || f.copy.trim() || f.live || f.draft || f.files.trim() || f.ref.trim() || items.length || heroFilled(prods).length || refImgs.length || at.files.length || hasPlan);
 
   /* 입력값 → 저장할 요청서 본문 */
   const readForm = useCallback(() => {
@@ -130,13 +142,15 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
       channels: cfg.chips ? f.channels : [], channelEtc: cfg.chips ? f.channelEtc.trim() : '',
       goal: f.goal.trim(), target: f.target.trim(), plan: ed ? ed.getText() : '', planHtml: ed ? ed.getHtml() : '', copy: cfg.copy ? f.copy.trim() : '',
       items: cfg.step3 ? items.map((x) => ({ kind: x.kind, size: (x.size || '').trim(), qty: Number(x.qty) || 1, note: (x.note || '').trim() })) : [],
+      // 대표 상품은 유형과 상관없이 늘 보냄(임시저장에서 유형을 바꿨다 돌아와도 남게) — 서버가 프로모션 · 이벤트가 아니면 버림
+      products: heroFilled(prods).map((x) => ({ name: x.name.trim(), color: x.color.trim(), code: x.code.trim(), ...(x.img ? { img: x.img } : {}) })),
       refImages: at.imgs.filter((x) => x.id).map((x) => x.id),
       refFiles: at.files.filter((x) => x.id).map(({ id, name, size }) => ({ id, name, size })),
       marks: marks.filter((m) => refImgs.some((x) => x.id && '/api/files/' + x.id === m.src)),
       draft: f.draft, live: f.live, urgent: f.urgent.trim(), meet: f.meet, files: f.files.trim(), ref: f.ref.trim(),
     };
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
-  }, [f, items, at.imgs, at.files, marks, cfg]);
+  }, [f, items, prods, at.imgs, at.files, marks, cfg]);
 
   const saveDraft = useCallback(() => {
     if (!ready.current || formFor.current !== null) return;
@@ -149,6 +163,7 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   function fill(d) {
     setF(fromData(d));
     setItems((d.items || []).map((x) => ({ ...x, _k: nextKey() })));
+    setProds((Array.isArray(d.products) ? d.products : []).map(heroRow));
     at.set(attachOf(d));
     setMarks(Array.isArray(d.marks) ? d.marks.map((m) => ({ ...m })) : []);
     const ed = edRef.current;
@@ -158,7 +173,7 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
     planNow();
   }
   function clearAll() {
-    setF(EMPTY); setItems([]); at.clear(); setMarks([]); setErrs({}); setMsg('');
+    setF(EMPTY); setItems([]); setProds([]); at.clear(); setMarks([]); setErrs({}); setMsg('');
     edRef.current?.clear();
     setHasPlan(false);
   }
@@ -206,6 +221,40 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   useEffect(() => { if (!editing) onHas?.(dirty); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [dirty, editing]);
 
   const set = (k, v) => { setF((c) => ({ ...c, [k]: v })); if (Object.keys(errs).length) setErrs({}); };
+
+  /* ---------- 대표 상품 (12-07) ---------- 프로모션 · 이벤트를 고르면 빈 줄 하나로 시작 */
+  useEffect(() => { if (hero && !prods.length) setProds([heroRow()]); }, [hero, prods.length]);
+  const setProd = (key, patch) => { setProds((c) => c.map((x) => (x._k === key ? { ...x, ...patch } : x))); if (errs['f-hero']) setErrs({}); };
+  function addProd() {
+    const row = heroRow();
+    setProds((c) => [...c, row]);
+    setTimeout(() => document.getElementById('hero-name-' + row._k)?.focus(), 0);
+  }
+  /* 자사몰 링크 → 사진 · 상품명 · 색 옵션 (12-08) — '품번 · 링크'에 자사몰 상품 주소가 들어오면 0.4초 뒤 GET /api/shop.
+     상품명이 비어 있으면 채우고, 색상 칸은 그 상품의 색 옵션에서 고르게(직접 써도 됨). 주소를 지우면 사진도 빠짐.
+     읽는 동안 주소가 또 바뀌면 늦게 온 답은 버림(_no 비교). 자사몰이 안 열리면 있던 사진은 그대로, 없는 상품이면 뺌 */
+  const shopKey = prods.map((x) => x._k + ':' + shopNo(x.code) + ':' + x._no).join(',');
+  useEffect(() => {
+    const todo = prods.filter((x) => shopNo(x.code) !== x._no);
+    if (!todo.length) return undefined;
+    const t = setTimeout(() => {
+      for (const x of todo) {
+        const no = shopNo(x.code);
+        const mine = (fn) => setProds((c) => c.map((y) => (y._k === x._k && y._no === no ? fn(y) : y)));
+        if (!no) {
+          setProds((c) => c.map((y) => (y._k === x._k && !shopNo(y.code) ? { ...y, img: '', _no: '', _look: '', _colors: [], _pname: '', _msg: '' } : y)));
+          continue;
+        }
+        setProds((c) => c.map((y) => (y._k === x._k ? { ...y, _no: no, _look: 'busy', _colors: [], _pname: '', _msg: '' } : y)));
+        api('/api/shop?url=' + encodeURIComponent(x.code)).then(
+          ({ product: p }) => mine((y) => ({ ...y, img: p.img || '', _look: 'ok', _colors: p.colors || [], _pname: p.name, name: y.name.trim() ? y.name : p.name })),
+          (e) => mine((y) => ({ ...y, img: e.code === 'not_found' ? '' : y.img, _look: 'fail', _msg: e.message })),
+        );
+      }
+    }, 400);
+    return () => clearTimeout(t);
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [shopKey]);
 
   /* ---------- 단계 넘기기 ---------- */
   function move(i, d) {
@@ -363,7 +412,7 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   const sum = cur.k !== 'check' ? [] : [
     ['team', '팀', <><b>{fTeams.join(' + ')}</b><span>{fTeams.map((t) => TEAM_MAP[t].person).join(' · ')}</span></>],
     ['base', '작업', <><b>{f.title}</b><span>{[f.type, cfg.place && f.place, chs].filter(Boolean).join(' · ')}</span>{proxied && <span>{`요청자 ${f.name} (${f.dept})`}</span>}</>],
-    ['plan', '기획', <><span className="clamp">{f.goal}</span><span>{[`${cfg.plan.label} ${planText.length}자`, planImgs && `본문 이미지 ${planImgs}장`, cfg.copy && f.copy.trim() && '문구 있음'].filter(Boolean).join(' · ')}</span></>],
+    ['plan', '기획', <>{cfg.goal && <span className="clamp">{f.goal}</span>}{hero && heroFilled(prods).length > 0 && <span>{`${cfg.hero.label} ${heroText(heroFilled(prods))}`}</span>}<span>{[`${cfg.plan.label} ${planText.length}자`, planImgs && `본문 이미지 ${planImgs}장`, cfg.copy && f.copy.trim() && '문구 있음'].filter(Boolean).join(' · ')}</span></>],
     ...(cfg.step3 ? [['items', cfg.items.label, <><b>{`${items.length}종 · 총 ${total}개`}</b><span>{items.map((x) => `${x.kind} ${Number(x.qty) || 1}`).join(' · ')}</span></>]] : []),
     ['date', '일정', <><b>{`${cfg.live.short} ${fmt(f.live)}`}</b><span>{[f.draft && `${cfg.draft.short} ${fmt(f.draft)}`, n != null && n >= 0 && `영업일 ${n}일 남음`, f.meet && '미팅 희망'].filter(Boolean).join(' · ')}</span>{tight && f.urgent.trim() && <span>{`촉박한 이유: ${f.urgent.trim()}`}</span>}</>],
     ['ref', '자료', <span>{[refImgs.length && `이미지 ${refImgs.length}장`, at.files.length && `파일 ${at.files.length}개`, marks.length && `위치 표시 ${marks.length}곳`, f.files.trim() && '링크 있음', f.ref.trim() && '설명 있음'].filter(Boolean).join(' · ') || '없음'}</span>],
@@ -465,12 +514,43 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
 
         {Pane('plan', (
           <div className="fields">
-            {F({ id: 'f-goal', cls: 'full', children: (<>
+            {cfg.goal && F({ id: 'f-goal', cls: 'full', children: (<>
               <label htmlFor="f-goal">{cfg.goal.label}<span className="req">*</span></label>
               <textarea id="f-goal" placeholder={cfg.goal.ph} value={f.goal} onChange={(e) => set('goal', e.target.value)} />
             </>) })}
-            <div className="f full"><label htmlFor="f-target">{cfg.target.label}</label>
-              <input type="text" id="f-target" placeholder={cfg.target.ph} value={f.target} onChange={(e) => set('target', e.target.value)} /></div>
+            {cfg.target && <div className="f full"><label htmlFor="f-target">{cfg.target.label}</label>
+              <input type="text" id="f-target" placeholder={cfg.target.ph} value={f.target} onChange={(e) => set('target', e.target.value)} /></div>}
+            {hero && (
+              <div className={'f full' + (errs['f-hero'] ? ' invalid' : '')} id="hero-field">
+                <span className="lbl" id="hero-lbl">{cfg.hero.label}<span className="req">*</span></span>
+                <p className="hero-note">{cfg.hero.note}</p>
+                <div className="items heroes" role="group" aria-labelledby="hero-lbl">
+                  <div className="hero-row head"><span /><span>상품명</span><span>색상</span><span>품번 · 링크</span><span /></div>
+                  {prods.map((x, i) => (
+                    <div className="hero-row" key={x._k}>
+                      <span className="idx">{i ? i + 1 : '메인'}</span>
+                      <input type="text" className="h-name" id={i ? 'hero-name-' + x._k : 'f-hero'} aria-label={`${i ? i + 1 + '번' : '메인'} 상품명`} placeholder={i ? '상품명' : '예) 요기보 맥스'} value={x.name} onChange={(e) => setProd(x._k, { name: e.target.value })} />
+                      <input type="text" className="h-color" aria-label={`${i ? i + 1 + '번' : '메인'} 색상`} list={x._colors.length ? 'hero-colors-' + x._k : undefined} placeholder={x._colors.length ? `색 옵션 ${x._colors.length}개에서 고르기` : i ? '색상' : '예) 아쿠아블루'} value={x.color} onChange={(e) => setProd(x._k, { color: e.target.value })} />
+                      <input type="text" className="h-code" aria-label={`${i ? i + 1 + '번' : '메인'} 품번 · 링크`} placeholder="자사몰 상품 주소 또는 품번 (선택)" value={x.code} onChange={(e) => setProd(x._k, { code: e.target.value })} />
+                      {prods.length > 1 ? <button type="button" className="x" aria-label={`${i ? i + 1 + '번' : '메인'} 상품 빼기`} onClick={() => { setProds((c) => c.filter((y) => y._k !== x._k)); setErrs({}); }}>✕</button> : <span />}
+                      {(x._look || x.img) && (
+                        <div className={'hero-shop' + (x._look === 'fail' ? ' fail' : '')} aria-live="polite">
+                          {x.img && <img src={x.img} alt={`${x._pname || x.name} 상품 사진`} referrerPolicy="no-referrer" />}
+                          {x._look === 'busy' ? <span className="hs-t">자사몰에서 상품 정보를 읽는 중…</span>
+                            : x._look === 'fail' ? <span className="hs-t">{x._msg}</span>
+                            : <span className="hs-t"><b>{x._pname || x.name}</b>{x._colors.length > 0 && <> · 색 옵션 {x._colors.length}개 — 색상 칸에서 고를 수 있어요</>}</span>}
+                          {x._look === 'ok' && x._pname && x.name.trim() !== x._pname && <button type="button" className="linkbtn hs-name" onClick={() => setProd(x._k, { name: x._pname })}>상품명을 ‘{x._pname}’{josa(x._pname, '로').slice(x._pname.length)} 바꾸기</button>}
+                          {x._colors.length > 0 && <datalist id={'hero-colors-' + x._k}>{x._colors.map((c) => <option key={c} value={c} />)}</datalist>}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {prods.length < cfg.hero.max && <button type="button" className="linkbtn hero-add" onClick={addProd}>+ 상품 추가</button>}
+                <span className="hint hint-long">{cfg.hero.hint}</span>
+                {errs['f-hero'] && <span className="err">{errs['f-hero']}</span>}
+              </div>
+            )}
             <div className={'f full' + (errs['f-plan'] ? ' invalid' : '')}>
               <div className="f-row"><span className="lbl" id="plan-lbl">{cfg.plan.label}<span className="req">*</span></span>
                 <button type="button" className="linkbtn" onClick={() => edRef.current?.appendTemplate(cfg.plan.tpl)}>{cfg.plan.tplBtn}</button></div>

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Icon, Chip } from './ui';
 import { ReqTags } from './RequestRow';
 import { teamColor, TEAMS, TEAM_MAP } from '@/lib/shared/constants';
-import { colorOfName, solidOn } from '@/lib/shared/colors';
+import { solidOn } from '@/lib/shared/colors';
 import { parse, fmt, fmtKst } from '@/lib/shared/dates';
 import { isDropped, isOpenStatus } from '@/lib/shared/model';
 import { formOf } from '@/lib/shared/forms';
@@ -23,12 +23,14 @@ const monthsAgo = (n) => { const d = new Date(); d.setMonth(d.getMonth() - n); r
 const actAt = (x) => x.r.updatedAt || x.r.createdAt || '';
 /* 사람 아이콘 = 사진 대신 이름 · 직함 (12-02 사용자: "직원 아이콘에는 직함 이름 들어가게")
    '박민정 대리' → 큰 동그라미엔 '박민정 / 대리', 작은 동그라미엔 '박민정' */
-export function Avatar({ name, color, size = 40 }) {
+/* 이름 동그라미 — 12-08 동료: "프로필 컬러가 디자인팀 파랑과 너무 겹쳐 보여서 전체 회색으로" → 사람 · 팀 상관없이 모두 회색(.av).
+   (예전: 대표 색 > 팀 색 > 부서 색 — 사람 색은 이제 일정표 막대 · 담당자 칩에만) */
+export function Avatar({ name, size = 40 }) {
   const [nm = '?', ...rest] = String(name || '?').trim().split(' ').filter(Boolean);
   const title = rest.join(' ');
   const big = size >= 34;
   return (
-    <span className={'av' + (big ? ' big' : '')} title={name} style={{ '--ac': color || '#8B95A1', width: size, height: size }}>
+    <span className={'av' + (big ? ' big' : '')} title={name} style={{ width: size, height: size }}>
       <b style={{ fontSize: Math.max(9, Math.round(size * (nm.length > 3 ? 0.22 : 0.28))) }}>{nm.slice(0, 4)}</b>
       {big && title && <small style={{ fontSize: Math.max(9, Math.round(size * 0.21)) }}>{title}</small>}
     </span>
@@ -72,10 +74,6 @@ export function ProgressBar({ r, rv, s, compact, noNow }) {
   );
 }
 
-/* 사람 색: 담당 팀이면 팀 색, 아니면 부서마다 다른 차분한 색 (12-04: 주황 · 분홍 뺌) */
-const DEPT_COLOR = { 마케팅디자인: '#3FA6D3', 온라인고객지원팀: '#3D8FA6', 영업: '#8A7A5C', 경영지원: '#4E9F8B', 임원: '#5F6B7A' };
-/* 이름 동그라미 색 = 담당 팀이 고른 대표 색(12-07) > 담당 팀 색 > 부서 색. label('이름 직급')만 있으면 그걸로 대표 색을 찾음 */
-export const personColor = (p) => (p?.staff && p.color) || colorOfName(p?.label) || (p?.staff && p.staff !== '전체' ? teamColor(p.staff) : DEPT_COLOR[p?.team] || '#8B95A1');
 
 /* 댓글 모두 보기 (12-04 오후 피드백: 상세 창을 열지 말고 카드 아래에 펼쳐서) — 상세의 글 목록을 한 줄로 펴서
    게시글 → 그 글의 재수정 요청 · 답글 순서로, 오래된 것부터 */
@@ -110,7 +108,7 @@ function FeedComments({ r, onZoom }) {
         const nMarks = (v.marks || []).length;
         return (
           <li key={v.id} className="fcm" style={{ '--d': Math.min(d, 2) }}>
-            <Avatar name={v.byName} color={personColor({ staff: v.staff, label: v.staff ? v.byName : '' })} size={30} />
+            <Avatar name={v.byName} size={30} />
             <div>
               <span className="fcm-h">
                 <b>{v.byName}</b>
@@ -140,7 +138,7 @@ function FeedComments({ r, onZoom }) {
   );
 }
 
-function FeedCard({ x, owner, onOpen, me, toast, onChanged, onZoom }) {
+function FeedCard({ x, onOpen, me, toast, onChanged, onZoom }) {
   const { r, rv, s, st, live, start, who, team, teams = [] } = x;
   const canRev = (r.mine || me.isAdmin) && !['cancel', 'withdrawn'].includes(s);
   const [talk, setTalk] = useState(false);
@@ -172,7 +170,7 @@ function FeedCard({ x, owner, onOpen, me, toast, onChanged, onZoom }) {
     <li className={'fc' + (s === 'done' ? ' fc-fin' : '')}>
       <button type="button" className="fc-open" onClick={() => onOpen(r.id)}>
         <div className="fc-head">
-          <Avatar name={r.name} color={personColor(owner)} size={40} />
+          <Avatar name={r.name} size={40} />
           <div className="fc-who">
             <b>{r.name}{r.mine && <em className="me">나</em>}</b>
             <small>{r.dept}{r.proxy ? ` · ${r.proxy.name} 대신 등록` : ''}{` · ${fmtKst(r.createdAt)} 요청`}</small>
@@ -227,7 +225,7 @@ function FeedCard({ x, owner, onOpen, me, toast, onChanged, onZoom }) {
           )}
           {(r.chat?.n || 0) > 1 && <button type="button" className="linkbtn fc-all" aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? '댓글 접기' : `댓글 ${r.chat.n}개 모두 보기`}</button>}
           <form className="fc-input" onSubmit={send}>
-            <Avatar name={me.label} color={me.staff ? '#3FA6D3' : '#8B95A1'} size={32} />
+            <Avatar name={me.label} size={32} />
             {canRev && (
               <select className={'fc-kind-sel' + (kind === 'fix' ? ' rev' : '')} aria-label="댓글 종류" value={kind} onChange={(e) => setKind(e.target.value)}>
                 <option value="talk">댓글</option>
@@ -243,13 +241,12 @@ function FeedCard({ x, owner, onOpen, me, toast, onChanged, onZoom }) {
   );
 }
 
-export default function FeedView({ rows, roster, me, loaded, onOpen, onCompose, toast, onChanged, onZoom }) {
+export default function FeedView({ rows, me, loaded, onOpen, onCompose, toast, onChanged, onZoom }) {
   const whoKey = `drq-feed-who:${me?.uid || ''}`;
   const [who, setWho] = useState(() => (store.get(whoKey) === 'mine' ? 'mine' : 'all')); // 전체 | 내 요청 (이 브라우저에 기억)
   const [filter, setFilter] = useState('open'); // open | done | all
   const [team, setTeam] = useState('');
   const [months, setMonths] = useState(WINDOW);
-  const rosterByName = useMemo(() => new Map(roster.map((p) => [`${p.name} ${p.title}`, p])), [roster]);
   useEffect(() => { store.set(whoKey, who); }, [whoKey, who]);
 
   const nMine = rows.filter((x) => x.r.mine && isOpenStatus(x.s)).length;
@@ -305,7 +302,7 @@ export default function FeedView({ rows, roster, me, loaded, onOpen, onCompose, 
           </div>
         ) : (
           <ol className="feed">
-            {shown.map((x) => <FeedCard key={x.r.id} x={x} owner={rosterByName.get(x.r.name)} onOpen={onOpen} me={me} toast={toast} onChanged={onChanged} onZoom={onZoom} />)}
+            {shown.map((x) => <FeedCard key={x.r.id} x={x} onOpen={onOpen} me={me} toast={toast} onChanged={onChanged} onZoom={onZoom} />)}
           </ol>
         )}
         {moreBtn}

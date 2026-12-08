@@ -5,6 +5,7 @@ import { Icon } from './ui';
 import { staffLabel } from '@/lib/shared/users';
 import { Avatar } from './FeedView';
 import { teamColor } from '@/lib/shared/constants';
+import { ownsColor } from '@/lib/shared/colors';
 
 const PUSH_TEXT = {
   on: '켜져 있어요.\n창을 닫아도 윈도우 알림이 와요.',
@@ -34,7 +35,7 @@ export default function AccountMenu({ me, push, onPush, install, onInstall, hint
   return (
     <div className="acct" ref={box}>
       <button type="button" className="acct-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <Avatar name={me.label} color={me.color || (me.staff && me.staff !== '전체' ? teamColor(me.staff) : me.staff ? '#3FA6D3' : '#8B95A1')} size={40} />
+        <Avatar name={me.label} size={40} />
         <span className="acct-nm"><b>{me.label}</b><small>{me.staff ? staffLabel(me.staff) : me.dept}</small></span>
         {push === 'on' && <span className="acct-bell" title="알림 켜짐"><Icon name="bell" size={15} /></span>}
       </button>
@@ -75,7 +76,7 @@ export default function AccountMenu({ me, push, onPush, install, onInstall, hint
           )}
           {me.isAdmin && onColors && (
             <button type="button" role="menuitem" className="acct-item" onClick={pick(onColors)}>
-              <Icon name="palette" size={17} />일정표 색 · 내 대표 색<i className="acct-sw" style={{ '--c': me.color || (me.staff && me.staff !== '전체' ? teamColor(me.staff) : '#3FA6D3') }} aria-hidden="true" />
+              <Icon name="palette" size={17} />{ownsColor(me.staff) ? '일정표 색 · 내 대표 색' : '일정표 색'}<i className="acct-sw" style={{ '--c': me.color || (me.staff && me.staff !== '전체' ? teamColor(me.staff) : '#3FA6D3') }} aria-hidden="true" />
             </button>
           )}
           <button type="button" role="menuitem" className="acct-item" onClick={pick(onPassword)}><Icon name="key" size={17} />비밀번호 바꾸기</button>

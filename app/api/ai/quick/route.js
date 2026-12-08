@@ -12,7 +12,7 @@ export const POST = handle(async (req) => {
   if (!aiEnabled()) return fail('no_ai', 'AI 정리 기능이 아직 켜져 있지 않아요.', 503);
   const b = await req.json().catch(() => ({}));
   const text = String(b.text || '').trim();
-  if (text.length < 3) return fail('invalid', '무엇을 해 드릴지 조금 더 적어 주세요.');
+  if (text.length < 3) return fail('invalid', '요청 내용을 조금 더 적어 주세요.');
   if (text.length > 3000) return fail('invalid', '글이 너무 길어요. 큰 일이면 프로젝트 요청으로 써 주세요.');
   const db = await getDb();
   const col = db.collection('ai_log');

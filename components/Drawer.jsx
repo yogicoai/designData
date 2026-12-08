@@ -13,7 +13,7 @@ import RequestBody from './RequestBody';
 import WorkCard, { NextStep } from './WorkCard';
 import { ReqTags } from './RequestRow';
 import { toMe } from './MyWorkView';
-import { Avatar, DateBadge, personColor, ProgressBar } from './FeedView';
+import { Avatar, DateBadge, ProgressBar } from './FeedView';
 import { api } from '@/lib/client/api';
 import { LEAD, TEAM_MAP, teamColor, teamsOf } from '@/lib/shared/constants';
 import { fmt, fmtDT, fmtMeet, fmtKst, bizDays, bizBetween } from '@/lib/shared/dates';
@@ -79,8 +79,6 @@ function DrawerBody({ row, me, roster, onClose, onEdit, onAlert, refresh, onRead
   const running = s === 'review' || s === 'progress';
   const canEdit = s !== 'withdrawn' && (me.isAdmin || r.mine);
   const lead = bizBetween(r.requestDate, r.live);
-  const owner = roster.find((p) => p.id === r.ownerRef) || roster.find((p) => `${p.name} ${p.title}` === r.name);
-  const assignee = roster.find((p) => p.name === who);
   const posts = act.data?.posts || [];
   const nRev = act.data ? posts.filter((p) => p.rev).length : r.revs?.total || 0;
   const nTalk = act.data ? posts.filter((p) => !p.rev && p.cat !== 'done').length : 0;
@@ -184,7 +182,7 @@ function DrawerBody({ row, me, roster, onClose, onEdit, onAlert, refresh, onRead
           {/* 제목 */}
           <header className="fp-top">
             <div className="fc-head">
-              <Avatar name={r.name} color={personColor(owner)} size={42} />
+              <Avatar name={r.name} size={42} />
               <div className="fc-who">
                 <b>{r.name}{r.mine && <em className="me">나</em>}</b>
                 <small>{r.dept}{r.proxy ? ` · ${r.proxy.name} 대신 등록` : ''}{` · ${fmtKst(r.createdAt)} 요청`}{r.editedAt ? ` · ${fmtDT(r.editedAt)} 수정됨` : ''}</small>
@@ -266,19 +264,18 @@ function DrawerBody({ row, me, roster, onClose, onEdit, onAlert, refresh, onRead
             <dl className="sd">
               {!work && <Row k="상태"><Chip s={st} />{rv.pct != null && rv.pct !== '' && isOpen && <span className="sd-pct">{`${rv.pct}%`}</span>}</Row>}
               <Row k="요청자">
-                <span className="sd-who"><Avatar name={r.name} color={personColor(owner)} size={26} /><span><b>{r.name}</b><small>{r.dept}{r.proxy ? ` · ${r.proxy.name} 대신 등록` : ''}</small></span></span>
+                <span className="sd-who"><Avatar name={r.name} size={26} /><span><b>{r.name}</b><small>{r.dept}{r.proxy ? ` · ${r.proxy.name} 대신 등록` : ''}</small></span></span>
               </Row>
               {!work && (
                 <Row k="담당">
-                  {who ? <span className="sd-who"><Avatar name={who} color={personColor(assignee) || teamColor(team)} size={26} /><span><b>{who}</b><small>{team ? `${team}팀` : ''}</small></span></span> : <span className="dim">{team ? `${team}팀 · 배정 전` : '배정 전'}</span>}
+                  {who ? <span className="sd-who"><Avatar name={who} size={26} /><span><b>{who}</b><small>{team ? `${team}팀` : ''}</small></span></span> : <span className="dim">{team ? `${team}팀 · 배정 전` : '배정 전'}</span>}
                 </Row>
               )}
               {tl.length > 1 && (
                 <Row k="함께">
                   {tl.slice(1).map((t) => {
                     const nm = TEAM_MAP[t].person;
-                    const p = roster.find((x) => x.name === nm);
-                    return <span key={t} className="sd-who"><Avatar name={nm} color={personColor(p) || teamColor(t)} size={26} /><span><b>{nm}</b><small>{`${t}팀 · 협업`}</small></span></span>;
+                    return <span key={t} className="sd-who"><Avatar name={nm} size={26} /><span><b>{nm}</b><small>{`${t}팀 · 협업`}</small></span></span>;
                   })}
                 </Row>
               )}
