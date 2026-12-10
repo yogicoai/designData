@@ -460,9 +460,11 @@ export default function DeskApp() {
         </main>
       </div>
 
-      {/* 업무 요청하기 팝업 — 닫아도 내용이 남게 늘 그려 두고 숨김. 배경을 눌러도 안 닫힘(X 로만) */}
+      {/* 업무 요청하기 팝업 — 닫아도 내용이 남게 늘 그려 두고 숨김. 배경을 눌러도 안 닫힘(X 로만).
+          key = 계정 — 다른 계정으로 들어오면 그 사람 임시저장으로 새로 그림 (12-10) */}
       <div className="overlay" hidden={!compose}>
         <Compose
+          key={me.uid || '-'}
           compose={compose}
           me={me}
           roster={data.roster}

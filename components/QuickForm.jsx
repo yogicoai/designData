@@ -3,12 +3,14 @@
    요청 부서(팀) → 제목 → 요청 내용 한두 줄(+ 캡처 붙여 넣기) → 완료 요청 날짜 → 보내기.
    12-08 동료: 제목은 '요청 내용' 위 · 필수(Flow 처럼) · 문구는 프로젝트 요청처럼 짧게(요청 부서 · 요청 내용 · 완료 요청 날짜). 'AI로 정리하기'를 누르면 제목 · 어디 · 지금 · 바꿀 것으로 나눠 주고,
    빠진 걸 짧게 묻고, 큰 일이면 프로젝트 요청을 권함 (ANTHROPIC_API_KEY 가 있을 때만 버튼이 보임).
-   쓰던 내용은 이 브라우저에 임시 저장 (QUICK_KEY) */
-import { useEffect, useRef, useState } from 'react';
+   쓰던 내용은 이 브라우저에 사람마다 임시 저장 (QUICK_KEY:<uid>) — 팀 · 날짜만 골라 둔 건 '쓰던 내용'으로 안 침 (12-10)
+   개발을 고르면 '수정할 페이지 URL' 칸이 나오고 필수 (12-10 — 주소가 없는 일이면 '없음') */
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon, RefImg } from './ui';
 import { api, deleteFile } from '@/lib/client/api';
-import { store, QUICK_KEY } from '@/lib/client/store';
+import { store, QUICK_KEY, draftKey } from '@/lib/client/store';
 import { DEPTS, teamsOf } from '@/lib/shared/constants';
+import { PAGE_URL, urlQuick } from '@/lib/shared/forms';
 import { useAttach, attachOf, droppedFiles, hasFiles, busyText, FileRows } from './Attach';
 import TeamPicker from './TeamPicker';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
@@ -22,17 +24,22 @@ function quickDays(today) {
   return [['오늘', today], ['내일', plusDays(today, 1)], toFri < 2 ? ['다음 주 금요일', plusDays(today, toFri + 7)] : ['이번 주 금요일', plusDays(today, toFri)]];
 }
 const personLabel = (p) => `${p.name} ${p.title}`;
+/* 임시저장에 적은 게 있는지 — 팀 · 완료 날짜만 골라 두고 닫은 건 다음에 열 때 안 이어 씀 (12-10 사용자: 처음 열었는데 부서가 골라져 있을 때가 있다).
+   고른 팀 · 날짜는 적은 게 있을 때 같이 저장 · 되살림 */
+const quickFilled = (d) => !!d && (['text', 'title', 'url', 'where', 'now', 'change'].some((k) => String(d[k] || '').trim()) || !!(d.refImages?.length || d.refFiles?.length));
 
-export default function QuickForm({ active, me, roster, editing, onBack, onHas, onCancelEdit, onEditSaved, onSent, onToProject, toast, onZoom }) {
+export default function QuickForm({ active, openN, me, roster, editing, onBack, onHas, onCancelEdit, onEditSaved, onSent, onToProject, toast, onZoom }) {
   const orig = editing?.orig;
+  const dkey = useMemo(() => draftKey(QUICK_KEY, me.uid), [me.uid]);
   const saved = useRef(undefined);
-  if (saved.current === undefined) saved.current = editing ? null : store.get(QUICK_KEY);
+  if (saved.current === undefined) { const d = editing || !dkey ? null : store.get(dkey); saved.current = quickFilled(d) ? d : null; }
   const init = orig || saved.current;
   const [teams, setTeams] = useState(() => (init ? teamsOf(init) : [])); // 두 팀까지 — 먼저 고른 팀이 주 담당
   const team = teams[0] || '';
   const [who, setWho] = useState(orig ? `${orig.dept}|${orig.name}` : `${me.dept}|${me.label}`);
   const [text, setText] = useState(orig?.plan || saved.current?.text || '');
   const [title, setTitle] = useState(init?.title || '');
+  const [url, setUrl] = useState(init?.url || ''); // 수정할 페이지 URL (12-10 — 개발을 고르면)
   const [live, setLive] = useState(init?.live || '');
   const [byStaff, setByStaff] = useState(() => !init?.live && init?.liveBy === 'staff'); // '작업자 지정'(12-10) — 완료 날짜를 담당자에게 맡김
   const [extra, setExtra] = useState({ where: init?.where || '', now: init?.now || '', change: init?.change || '' });
@@ -51,15 +58,22 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
   const fileRef = useRef(null);
   const today = todayStr();
   const showSplit = !!(extra.where || extra.now || extra.change || ai);
+  const urlNeed = urlQuick(teams);
 
-  /* 쓰던 내용 임시 저장 + 고르는 화면에 '이어서 쓰기' 알림 */
-  const dirty = !!(teams.length || text.trim() || title.trim() || live || byStaff || extra.where || extra.now || extra.change || imgs.length || at.files.length);
+  /* 쓰던 내용 임시 저장 + 고르는 화면에 '이어서 쓰기' 알림 — 팀 · 날짜만 고른 건 안 셈(적은 게 있을 때 같이 저장) */
+  const dirty = !!(text.trim() || title.trim() || url.trim() || extra.where || extra.now || extra.change || imgs.length || at.files.length);
   useEffect(() => {
-    if (editing) return;
-    if (!dirty) store.del(QUICK_KEY);
-    else store.set(QUICK_KEY, { teams, text, title, live, liveBy: byStaff ? 'staff' : '', ...extra, marks, refImages: imgs.map((x) => x.id).filter(Boolean), refFiles: at.files.filter((x) => x.id).map(({ id, name, size }) => ({ id, name, size })) });
-  }, [editing, dirty, teams, text, title, live, byStaff, extra, marks, imgs, at.files]);
+    if (editing || !dkey) return;
+    if (!dirty) store.del(dkey);
+    else store.set(dkey, { teams, text, title, url, live, liveBy: byStaff ? 'staff' : '', ...extra, marks, refImages: imgs.map((x) => x.id).filter(Boolean), refFiles: at.files.filter((x) => x.id).map(({ id, name, size }) => ({ id, name, size })) });
+  }, [editing, dkey, dirty, teams, text, title, url, live, byStaff, extra, marks, imgs, at.files]);
   useEffect(() => { if (!editing) onHas?.(dirty); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [dirty, editing]);
+  /* 팝업을 새로 열 때 · 닫을 때 — 팀 · 날짜만 골라 두고 닫았으면 그것도 비움 (처음엔 늘 아무것도 안 골라진 채로) */
+  useEffect(() => {
+    if (editing || dirty) return;
+    setTeams((t) => (t.length ? [] : t)); setLive(''); setByStaff(false); setErr({});
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [openN]);
 
   useEffect(() => { if (active) setMsg(''); }, [active]);
 
@@ -94,7 +108,7 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
   }
 
   function empty() {
-    setTeams([]); setText(''); setTitle(''); setLive(''); setByStaff(false); setExtra({ where: '', now: '', change: '' }); at.clear(); setMarks([]); setAi(null); setErr({}); setMsg('');
+    setTeams([]); setText(''); setTitle(''); setUrl(''); setLive(''); setByStaff(false); setExtra({ where: '', now: '', change: '' }); at.clear(); setMarks([]); setAi(null); setErr({}); setMsg('');
   }
   function reset() {
     if (!window.confirm('쓰던 내용을 모두 지울까요?')) return;
@@ -108,16 +122,17 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
     if (!team) bad.team = '요청 부서를 골라 주세요.';
     if (!title.trim()) bad.title = '제목을 적어 주세요.';
     if (!text.trim()) bad.text = '요청 내용을 적어 주세요.';
+    if (urlNeed && !url.trim()) bad.url = PAGE_URL.miss;
     if (!live && !byStaff) bad.live = '완료 요청 날짜를 골라 주세요.';
     else if (live && (!orig || live !== orig.live) && live < today) bad.live = '오늘 이후 날짜로 골라 주세요.';
     if (Object.keys(bad).length) {
       setErr(bad);
-      setTimeout(() => { const el = document.getElementById(bad.team ? 'q-teams' : bad.title ? 'q-title' : bad.text ? 'q-text' : 'q-live'); el?.scrollIntoView({ block: 'center' }); el?.focus(); }, 0);
+      setTimeout(() => { const el = document.getElementById(bad.team ? 'q-teams' : bad.title ? 'q-title' : bad.text ? 'q-text' : bad.url ? 'q-url' : 'q-live'); el?.scrollIntoView({ block: 'center' }); el?.focus(); }, 0);
       return;
     }
     if (at.busy) { toast('파일을 올리는 중이에요. 다 올라가면 다시 눌러 주세요.'); return; }
     const [dept, name] = who.split('|');
-    const body = { kind: 'quick', team, teams, dept, name, title: title.trim(), text: text.trim(), live: byStaff ? '' : live, liveBy: byStaff ? 'staff' : '', ...extra, refImages: imgs.map((x) => x.id).filter(Boolean), refFiles: at.files.filter((x) => x.id).map(({ id, name }) => ({ id, name })) };
+    const body = { kind: 'quick', team, teams, dept, name, title: title.trim(), text: text.trim(), url: url.trim(), live: byStaff ? '' : live, liveBy: byStaff ? 'staff' : '', ...extra, refImages: imgs.map((x) => x.id).filter(Boolean), refFiles: at.files.filter((x) => x.id).map(({ id, name }) => ({ id, name })) };
     const srcs = new Set(body.refImages.map((id) => '/api/files/' + id));
     body.marks = marks.filter((m) => srcs.has(m.src));
     setBusy(true);
@@ -198,12 +213,21 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
                 </div>
               );
             })}
-            <button type="button" className="btn ghost sm" onClick={() => fileRef.current?.click()}><Icon name="clip" size={16} />캡처 · 파일 첨부</button>
+            <button type="button" className="btn sm att-btn" onClick={() => fileRef.current?.click()}><Icon name="clip" size={16} />캡처 · 파일 첨부</button>
             <span className="hint hint-long">어떤 파일이든 되고, 용량 제한이 없어요.</span>
             <input type="file" ref={fileRef} multiple hidden onChange={(e) => { at.add([...e.target.files]); e.target.value = ''; }} />
           </div>
           <FileRows files={at.files} onRemove={(x) => at.removeFile(x, !editing)} />
         </div>
+
+        {/* 수정할 페이지 URL (12-10) — 개발을 고르면 필수. 개발을 빼도 적어 둔 글은 남아 보임 */}
+        {(urlNeed || url.trim()) && (
+          <div className={'f' + (err.url ? ' invalid' : '')}>
+            <label htmlFor="q-url">{PAGE_URL.label}{urlNeed ? <span className="req">*</span> : <small className="opt">선택</small>}</label>
+            <textarea id="q-url" className="url-ta" value={url} placeholder={PAGE_URL.ph} onChange={(e) => { setUrl(e.target.value); if (err.url) setErr({}); }} />
+            {err.url ? <span className="err">{err.url}</span> : <span className="hint">{PAGE_URL.hint}</span>}
+          </div>
+        )}
 
         {me.ai && (
           <div className="q-ai">
@@ -216,7 +240,7 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
           <div className="q-proj">
             <b>이 일은 프로젝트 요청이 더 맞아 보여요</b>
             <span>{ai.projectReason}</span>
-            <button type="button" className="btn sm" onClick={() => onToProject({ teams, title, text })}>프로젝트 요청으로 쓰기</button>
+            <button type="button" className="btn sm" onClick={() => onToProject({ teams, title, text, url })}>프로젝트 요청으로 쓰기</button>
           </div>
         )}
 

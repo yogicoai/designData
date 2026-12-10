@@ -6,7 +6,7 @@ import { RefImg, Tag } from './ui';
 import { MarksBlock } from './MarkEditor';
 import { FileList } from './Attach';
 import { sanitizeHtml } from '@/lib/client/sanitize';
-import { formOf, aimLabel, copyRows, stampText } from '@/lib/shared/forms';
+import { formOf, aimLabel, copyRows, stampText, PAGE_URL } from '@/lib/shared/forms';
 import { fmt } from '@/lib/shared/dates';
 import { chList, LIVE_BY_STAFF } from '@/lib/shared/model';
 import { teamsOf } from '@/lib/shared/constants';
@@ -108,6 +108,7 @@ export default function RequestBody({ r, toast, onZoom }) {
           ['촉박 사유', r.urgent, false, '', 'kv-urg kv-why'],
           ['요청한 팀', tl.join(' + ')],
           ['유형', [r.type, quick ? '' : chList(r).join(', ')].filter(Boolean).join(' · ')],
+          [PAGE_URL.short, r.url, true], // 수정할 페이지 URL (12-10 — 개발) · 누르면 새 창
           // 예전 대표 상품 줄(12-07 ~ 12-09 기획전 · 첫 줄 = 메인)이 남은 요청만 — 지금은 기획안 '대표 상품' 칸
           ['대표 상품', r.products?.length ? (
             <ol className="dheroes">

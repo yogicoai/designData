@@ -7,30 +7,38 @@
    대표 상품은 기획안 칸 하나(이름만, 예전 상품 줄 · 자사몰 읽기는 없앰).
    단계는 모두 그려 두고 하나만 보임 — 쓰던 내용 · 편집기가 그대로 남음. [다음]은 그 단계에서 빠진 칸만 알려 줌.
    고치기는 단계를 골라 다니며 [수정 저장] (확인 단계 없음) */
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import RichEditor from './RichEditor';
 import { Icon, RefImg } from './ui';
 import { api, deleteFile } from '@/lib/client/api';
-import { store, DRAFT_KEY } from '@/lib/client/store';
+import { store, DRAFT_KEY, draftKey } from '@/lib/client/store';
 import { DEPTS, LEAD, MAX_IMG, MAX_TEAMS, TEAM_MAP, fileIdsIn, teamsOf, dropOldTpl } from '@/lib/shared/constants';
 import { MAX_FILES, isImageFile } from '@/lib/shared/files';
 import { useAttach, attachOf, droppedFiles, busyText, FileRows } from './Attach';
 import TeamPicker from './TeamPicker';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
-import { formOf, heroText, chKind, chEtc, copyFields, copyJoin, COPY_ETC, copyOn, copyReq, copyMiss, hasDev, needsDev } from '@/lib/shared/forms';
+import { chList } from '@/lib/shared/model';
+import { formOf, heroText, chKind, chEtc, copyFields, copyJoin, COPY_ETC, copyOn, copyReq, copyMiss, hasDev, needsDev, chipApps, cleanChips, PAGE_URL, urlForm, urlFormReq } from '@/lib/shared/forms';
 import { josa } from '@/lib/shared/josa';
 import { bizDays, todayStr, fmt, pad } from '@/lib/shared/dates';
 
 /* copy = 불러온 원래 글(그대로 두면 그대로 보냄) · cp = 기획안 고정 칸 { main, sub, … } (12-09) */
-const EMPTY = { team: '', teams: [], place: '', dept: '', name: '', etc: false, title: '', type: '', channels: [], channelEtc: '', goal: '', target: '', copy: '', cp: {}, draft: '', live: '', urgent: '', meet: false, files: '', ref: '' };
-const TEXT_KEYS = ['place', 'title', 'channelEtc', 'goal', 'target', 'copy', 'draft', 'live', 'urgent', 'files', 'ref'];
+const EMPTY = { team: '', teams: [], place: '', dept: '', name: '', etc: false, title: '', type: '', channels: [], channelEtc: '', url: '', goal: '', target: '', copy: '', cp: {}, draft: '', live: '', urgent: '', meet: false, files: '', ref: '' };
+const TEXT_KEYS = ['place', 'title', 'channelEtc', 'url', 'goal', 'target', 'copy', 'draft', 'live', 'urgent', 'files', 'ref'];
 const personLabel = (p) => `${p.name} ${p.title}`;
+/* 임시저장에 적은 게 있는지 — 팀 · 요청 유형 · 노출 채널(대상 시스템)만 골라 두고 닫은 건 다음에 열 때 안 이어 씀
+   (12-10 사용자: 처음 열었는데 부서가 골라져 있을 때가 있다 · 개발은 유형이 골라져 있었다). 고른 것은 적은 게 있을 때 같이 저장 · 되살림.
+   요청자(부서 · 이름)는 저절로 채워지는 칸이라 안 셈 */
+const DRAFT_TEXT = ['title', 'url', 'goal', 'target', 'copy', 'plan', 'live', 'draft', 'urgent', 'files', 'ref', 'place', 'channelEtc'];
+// 기획 글은 planHtml 에만 남을 때가 있음(예전 양식을 걷어 낸 임시저장은 plan 을 비움) — 그 글자도 셈
+const htmlText = (h) => String(h || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ').trim();
+const draftFilled = (d) => !!d && (DRAFT_TEXT.some((k) => String(d[k] || '').trim()) || !!htmlText(d.planHtml) || /<img/i.test(d.planHtml || '') || !!(d.items?.length || d.refImages?.length || d.refFiles?.length || d.products?.length));
 let keySeq = 0;
 const nextKey = () => 'k' + ++keySeq;
 /* 기획안 필수 칸(12-09 메인 타이틀 · 서브 타이틀 · 기간) — 칸 id = 'cp-' + 칸 key */
 const CP_REQ = formOf('디자인').copy.fields.filter((x) => x.req).map((x) => 'cp-' + x.k);
 /* 빠진 칸 → 그 칸이 있는 단계 (순서 = 먼저 알려 줄 순서) */
-const STEP_OF = { 'f-team': 'team', 'f-dept': 'base', 'f-name': 'base', 'f-title': 'base', 'f-type': 'base', 'f-place': 'base', 'f-channel-etc': 'base', items: 'items', 'f-goal': 'plan', ...Object.fromEntries(CP_REQ.map((k) => [k, 'plan'])), 'f-plan': 'plan', 'f-draft': 'date', 'f-live': 'date', 'f-urgent': 'date' };
+const STEP_OF = { 'f-team': 'team', 'f-dept': 'base', 'f-name': 'base', 'f-title': 'base', 'f-type': 'base', 'f-place': 'base', 'f-channel-etc': 'base', 'f-url': 'base', items: 'items', 'f-goal': 'plan', ...Object.fromEntries(CP_REQ.map((k) => [k, 'plan'])), 'f-plan': 'plan', 'f-draft': 'date', 'f-live': 'date', 'f-urgent': 'date' };
 const ERR_ORDER = Object.keys(STEP_OF);
 
 const stepsOf = (cfg, editing) => [
@@ -54,6 +62,7 @@ function problems({ f, items, cp, cpLoose, hasPlan, cfg, showEtc, orig, teams })
   else if (needsDev(cfg, f.type) && !hasDev(teams)) bad['f-type'] = '개발자를 협업에 추가해 주세요.'; // 프로모션 페이지 (12-09)
   if (cfg.place && !t('place')) bad['f-place'] = `${josa(cfg.place.label, '을')} 적어 주세요.`;
   if (cfg.chips && f.channels.includes('기타') && !t('channelEtc')) bad['f-channel-etc'] = `기타 ${cfg.chips.label} 이름을 적어 주세요.`;
+  if (urlFormReq(cfg, f.type) && !t('url')) bad['f-url'] = PAGE_URL.miss; // 수정할 페이지 URL (12-10 개발 — '새 앱·도구 만들기'만 선택)
   if (cfg.goal && !t('goal')) bad['f-goal'] = `${josa(cfg.goal.label, '을')} 적어 주세요.`; // 디자인 · VMD 는 칸 없음 (12-08)
   // 기획안 필수 칸 (12-09 메인 타이틀 · 서브 타이틀 · 기간 + 개발이 함께하면 '개발팀에 맡길 일' — 쿠폰 번호 · 이벤트페이지 노출상품 URL 은 선택, 등록 시각만 남음).
   // 고치기에서 기획안 칸을 안 건드렸으면 원래도 필수였던 칸은 묻지 않음 — 예전 요청의 날짜만 바꾸는 수정 등.
@@ -91,7 +100,7 @@ function fromData(d) {
   f.team = f.teams[0] || '';
   const cfg = formOf(f.team);
   f.type = cfg.types.includes(d.type) ? d.type : '';
-  f.channels = cfg.chips ? (d.channels || []).filter((c) => cfg.chips.options.includes(c)) : [];
+  f.channels = cleanChips(cfg.chips, d.channels); // 예전 값(legacy) · dash 화면 이름도 그대로 (12-10)
   f.meet = !!d.meet;
   f.cp = copyFields(cfg.copy, f.copy); // 저장된 글 → 기획안 고정 칸 (12-09)
   return f;
@@ -104,7 +113,8 @@ const fitTa = (el) => {
   el.style.height = Math.min(360, el.scrollHeight + el.offsetHeight - el.clientHeight) + 'px';
 };
 
-export default function RequestForm({ active, me, roster, editing, seed, onBack, onHas, onCancelEdit, onEditSaved, onSent, toast, onZoom }) {
+export default function RequestForm({ active, openN, me, roster, editing, seed, onBack, onHas, onCancelEdit, onEditSaved, onSent, toast, onZoom }) {
+  const dkey = useMemo(() => draftKey(DRAFT_KEY, me.uid), [me.uid]); // 사람마다 (12-10)
   const [f, setF] = useState(EMPTY);
   const [items, setItems] = useState([]);
   const at = useAttach({ role: 'ref', toast }); // 첨부 = 이미지(썸네일 · 위치 표시) + 그 밖의 파일(줄)
@@ -153,7 +163,8 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   const badStep = (k) => Object.keys(all).some((x) => STEP_OF[x] === k);
   const firstBad = steps.findIndex((s) => badStep(s.k));
   const reach = firstBad < 0 ? steps.length - 1 : firstBad; // 빠진 칸 없이 채운 데까지
-  const dirty = !!(fTeams.length || f.title.trim() || f.type || f.goal.trim() || f.target.trim() || cpHas || f.live || f.draft || f.files.trim() || f.ref.trim() || items.length || refImgs.length || at.files.length || hasPlan);
+  // 적은 게 있는지 — 팀 · 요청 유형 · 노출 채널(대상 시스템)만 고른 건 안 셈(12-10). 고른 것은 적은 게 있을 때 같이 저장됨
+  const dirty = !!(f.title.trim() || (f.url || '').trim() || f.goal.trim() || f.target.trim() || cpHas || f.live || f.draft || f.files.trim() || f.ref.trim() || f.channelEtc?.trim() || f.place?.trim() || items.length || refImgs.length || at.files.length || hasPlan);
 
   /* 입력값 → 저장할 요청서 본문 */
   const readForm = useCallback(() => {
@@ -162,7 +173,7 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
     const copy = !cfg.copy ? '' : cpSame ? f.copy.trim() : copyJoin(cfg.copy, cp);
     return {
       team: f.team, teams: fTeams, place: cfg.place ? f.place.trim() : '', dept: f.dept, name: f.name.trim(), title: f.title.trim(), type: f.type,
-      channels: cfg.chips ? f.channels : [], channelEtc: cfg.chips ? f.channelEtc.trim() : '',
+      channels: cfg.chips ? f.channels : [], channelEtc: cfg.chips ? f.channelEtc.trim() : '', url: (f.url || '').trim(),
       goal: f.goal.trim(), target: f.target.trim(), plan: ed ? ed.getText() : '', planHtml: ed ? ed.getHtml() : '', copy,
       items: cfg.step3 ? items.map((x) => ({ kind: x.kind, size: (x.size || '').trim(), qty: Number(x.qty) || 1, note: (x.note || '').trim() })) : [],
       // 예전 대표 상품 줄(products)은 안 보냄 — 서버가 고치는 요청의 원래 값을 그대로 둠 (12-09)
@@ -175,9 +186,10 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   }, [f, items, at.imgs, at.files, marks, cfg]);
 
   const saveDraft = useCallback(() => {
-    if (!ready.current || formFor.current !== null) return;
-    store.set(DRAFT_KEY, readForm());
-  }, [readForm]);
+    if (!ready.current || formFor.current !== null || !dkey) return;
+    if (!dirty) store.del(dkey);
+    else store.set(dkey, readForm());
+  }, [readForm, dirty, dkey]);
 
   useEffect(() => { saveDraft(); }, [saveDraft]);
 
@@ -209,11 +221,11 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
       setStep(1); // 팀은 잘 안 바뀌니 기본 정보부터
       setSeen(99); // 고치기는 모든 단계를 바로 골라 다님
     } else {
-      const s0 = store.get(DRAFT_KEY);
+      const s0 = dkey ? store.get(dkey) : null;
       // 예전 [기획안 양식 넣기]로 넣고 손대지 않은 양식 글은 빼고 엶 (12-09 — 버튼을 없앰)
       const tidy = s0?.planHtml ? dropOldTpl(s0.planHtml) : null;
       const s = tidy != null && tidy !== s0.planHtml ? { ...s0, planHtml: tidy, plan: '' } : s0;
-      if (s) {
+      if (draftFilled(s)) {
         fill(s);
         const f0 = withMe(fromData(s), me);
         // 예전 화면(12-07 ~ 12-08)의 대표 상품 줄이 임시저장에 남아 있으면 기획안 '대표 상품' 칸으로 (상품명 · 색상만)
@@ -242,6 +254,7 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
     if (!seed) return;
     if (seed.teams?.length) changeTeams(seed.teams);
     if (seed.title) setF((c) => ({ ...c, title: c.title || seed.title }));
+    if (seed.url) setF((c) => ({ ...c, url: c.url || seed.url })); // 간단 요청에 적은 수정할 페이지 URL (12-10)
     const ed = edRef.current;
     if (seed.text && ed && !ed.getText()) { ed.setPlain(seed.text); planNow(); }
     setStep(seed.teams?.length ? 1 : 0);
@@ -250,6 +263,14 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   }, [seed?.n]);
 
   useEffect(() => { if (!editing) onHas?.(dirty); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [dirty, editing]);
+  /* 팝업을 새로 열 때 · 닫을 때 — 팀 · 유형 · 채널만 골라 두고 닫았으면 그것도 비우고 첫 단계부터 (처음엔 늘 아무것도 안 골라진 채로) */
+  useEffect(() => {
+    if (editing || dirty) return;
+    if (teamsOf(f).length || f.type || f.channels?.length) setF((c) => ({ ...c, team: '', teams: [], type: '', channels: [] }));
+    setStep(0);
+    setSeen(0);
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [openN]);
 
   const set = (k, v) => { setF((c) => ({ ...c, [k]: v })); if (Object.keys(errs).length) setErrs({}); };
   const setCp = (k, v) => {
@@ -296,7 +317,7 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
     setF((c) => ({
       ...c, team, teams,
       type: nx.types.includes(c.type) ? c.type : '',
-      channels: nx.chips ? c.channels.filter((x) => nx.chips.options.includes(x)) : [],
+      channels: cleanChips(nx.chips, c.channels),
     }));
     const bad = nx.step3 ? items.filter((x) => x.kind && !nx.kmap[x.kind]) : [];
     if (bad.length) {
@@ -335,6 +356,10 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   };
   /* 노출 채널별 줄 — 기본 정보에서 고른 순서가 아니라 채널 목록 순서로 */
   const pickChs = cfg.byChannel && cfg.chips ? cfg.chips.options.filter((c) => f.channels.includes(c)) : [];
+  /* 대상 시스템 → dash 화면 · 앱 (개발, 12-10) — 사내 도구 · 앱 개발을 골랐을 때만 */
+  const appList = chipApps(cfg.chips);
+  const appsOn = !!cfg.chips?.apps && f.channels.some((c) => cfg.chips.apps.for.includes(c));
+  const appNow = f.channels.find((c) => appList.includes(c)) || '';
   const chName = (c) => (c === '기타' && f.channelEtc.trim() ? `기타 (${f.channelEtc.trim()})` : c);
   /* 종류 고르기 목록 — 채널별로 묶어서 */
   const kindGroups = [];
@@ -407,7 +432,7 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
         onEditSaved(editing.id);
       } else {
         const { request } = await api('/api/requests', { method: 'POST', body: d });
-        store.del(DRAFT_KEY);
+        if (dkey) store.del(dkey);
         ready.current = false;
         clearAll();
         setF(withMe(EMPTY, me));
@@ -428,7 +453,7 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   function resetForm() {
     if (!window.confirm('쓰던 내용을 모두 지울까요?')) return;
     [...at.imgs.map((x) => x.id), ...at.files.map((x) => x.id), ...fileIdsIn(edRef.current?.getHtml())].forEach((id) => id && deleteFile(id));
-    store.del(DRAFT_KEY);
+    if (dkey) store.del(dkey);
     clearAll();
     setF(withMe(EMPTY, me));
     move(0, 'back');
@@ -450,7 +475,7 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   };
 
   /* 확인 단계에 보일 요약 */
-  const chs = f.channels.map((c) => (c === '기타' && f.channelEtc ? `기타(${f.channelEtc})` : c)).join(', ');
+  const chs = chList({ team: f.team, channels: f.channels, channelEtc: f.channelEtc }).join(', '); // 상세 · 엑셀과 같은 글 (dash 화면 '›', 12-10)
   const planText = cur.k === 'check' ? edRef.current?.getText() || '' : '';
   const planImgs = cur.k === 'check' ? fileIdsIn(edRef.current?.getHtml()).length : 0;
   const proxied = me.isAdmin && f.name && f.name !== me.label;
@@ -458,7 +483,7 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   const srcSum = src ? [at.files.length && `파일 ${at.files.length}개`, f.files.trim() && '링크 있음'].filter(Boolean).join(' · ') : ''; // 기획안 · 원본 자료
   const sum = cur.k !== 'check' ? [] : [
     ['team', '팀', <><b>{fTeams.join(' + ')}</b><span>{fTeams.map((t) => TEAM_MAP[t].person).join(' · ')}</span></>],
-    ['base', '작업', <><b>{f.title}</b><span>{[f.type, cfg.place && f.place, chs].filter(Boolean).join(' · ')}</span>{proxied && <span>{`요청자 ${f.name} (${f.dept})`}</span>}</>],
+    ['base', '작업', <><b>{f.title}</b><span>{[f.type, cfg.place && f.place, chs].filter(Boolean).join(' · ')}</span>{!!(f.url || '').trim() && <span className="clamp">{`${PAGE_URL.short}: ${f.url.trim().replace(/\s*\n\s*/g, ' ')}`}</span>}{proxied && <span>{`요청자 ${f.name} (${f.dept})`}</span>}</>],
     ...(cfg.step3 ? [['items', cfg.items.label, <><b>{`${items.length}종 · 총 ${total}개`}</b><span>{items.map((x) => `${x.kind} ${Number(x.qty) || 1}`).join(' · ')}</span></>]] : []),
     ['plan', '기획', <>
       {cfg.goal && <span className="clamp">{f.goal}</span>}
@@ -633,17 +658,35 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
             {cfg.chips && F({ id: 'f-channel-etc', cls: 'full', children: (<>
               <span className="lbl">{cfg.chips.label}</span>
               <div className="chips" id="f-channel" aria-label={cfg.chips.label}>
-                {cfg.chips.options.map((t, i) => (
+                {/* 예전 값(legacy — 12-10 뺀 '스마트스토어·외부몰' 등)은 고른 요청에서만 보임 */}
+                {[...cfg.chips.options, ...(cfg.chips.legacy || []).filter((t) => f.channels.includes(t))].map((t, i) => (
                   <label key={t}><input type="checkbox" name="channel" value={t} id={'f-ch-' + i} checked={f.channels.includes(t)} onChange={(e) => {
                     const on = e.target.checked;
-                    setF((c) => ({ ...c, channels: on ? [...c.channels, t] : c.channels.filter((x) => x !== t) }));
+                    setF((c) => ({ ...c, channels: cleanChips(cfg.chips, on ? [...c.channels, t] : c.channels.filter((x) => x !== t)) }));
                     setErrs({});
                     if (t === '기타' && on) setTimeout(() => document.getElementById('f-channel-etc')?.focus(), 0);
                   }} /><span>{t}</span></label>
                 ))}
               </div>
+              {appsOn && (
+                <div className="ch-app">
+                  <label htmlFor="f-ch-app">{cfg.chips.apps.label}<span className="opt">선택</span></label>
+                  <select id="f-ch-app" value={appNow} onChange={(e) => { const v = e.target.value; setF((c) => ({ ...c, channels: [...c.channels.filter((x) => !appList.includes(x)), ...(v ? [v] : [])] })); }}>
+                    <option value="">{cfg.chips.apps.none}</option>
+                    {cfg.chips.apps.list.map((g) => (
+                      <optgroup key={g.group} label={g.group}>{g.items.map((x) => <option key={x} value={x}>{x}</option>)}</optgroup>
+                    ))}
+                  </select>
+                  <span className="hint hint-long">사내 대시보드(dash)에 있는 화면 · 앱이면 골라 주세요.</span>
+                </div>
+              )}
               <input type="text" id="f-channel-etc" placeholder={cfg.chips.etcPh} hidden={!f.channels.includes('기타')} value={f.channelEtc} onChange={(e) => set('channelEtc', e.target.value)} />
               {cfg.byChannel && cfg.step3 && <span className="hint">{`고른 채널마다 다음 ‘${cfg.items.label}’ 단계에서 만들 것을 골라요.`}</span>}
+            </>) })}
+            {(urlForm(cfg) || !!(f.url || '').trim()) && F({ id: 'f-url', cls: 'full', children: (<>
+              <label htmlFor="f-url">{PAGE_URL.label}{urlFormReq(cfg, f.type) ? <span className="req">*</span> : <small className="opt">선택</small>}</label>
+              <textarea id="f-url" className="url-ta" placeholder={PAGE_URL.ph} value={f.url || ''} onChange={(e) => set('url', e.target.value)} />
+              {!errs['f-url'] && <span className="hint">{PAGE_URL.hint}</span>}
             </>) })}
           </div>
         ))}
@@ -760,7 +803,7 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
                       <div className="cp-in">
                         <textarea id="f-files" rows={1} placeholder={src.ph} value={f.files} onChange={(e) => { set('files', e.target.value); fitTa(e.target); }} />
                         <div className="cp-att">
-                          <button type="button" className="btn ghost sm" onClick={() => srcRef.current?.click()}><Icon name="clip" size={16} />파일 첨부</button>
+                          <button type="button" className="btn sm att-btn" onClick={() => srcRef.current?.click()}><Icon name="clip" size={16} />파일 첨부</button>
                           <span className="hint hint-long">{src.note}</span>
                         </div>
                         <input type="file" ref={srcRef} multiple hidden onChange={(e) => { at.add([...e.target.files], { asFile: true }); e.target.value = ''; }} />
