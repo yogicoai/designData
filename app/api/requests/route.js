@@ -31,6 +31,7 @@ export const POST = handle(async (req) => {
     by: session.uid,
     ...(proxy ? { proxy } : {}),
     results: { round: 0, count: 0, at: now }, // 완성본이 올라오면 늘어남 → 이력·알림
+    sent: { n: 0 }, // 담당 팀이 [보내기] · [수정 완료]를 누를 때마다 늘어남 → 요청자에게 보임 · 알림 (12-09)
     createdAt: now, requestDate, updatedAt: now,
   };
   doc.folder = await pickFolder(db, doc);
@@ -38,9 +39,9 @@ export const POST = handle(async (req) => {
   await ensureRequestFolders(doc.folder);
   await attachFiles(db, doc, session);
   // 접수 기록 — lead = 접수 시점에 라이브(오픈)까지 남은 영업일 = 작업 기간
-  const ev = await logEvent(db, id, 'create', session, { team: d.team, ...(d.teams.length > 1 ? { teams: d.teams } : {}), live: d.live, draft: d.draft, lead: bizDays(d.live), ...(proxy ? { proxy: true, for: `${d.dept} ${d.name}` } : {}) });
+  const ev = await logEvent(db, id, 'create', session, { team: d.team, ...(d.teams.length > 1 ? { teams: d.teams } : {}), live: d.live, ...(d.liveBy ? { liveBy: d.liveBy } : {}), draft: d.draft, lead: bizDays(d.live), ...(proxy ? { proxy: true, for: `${d.dept} ${d.name}` } : {}) });
   const send = await notifyTeam(db, doc, 'new', session.uid, { eventId: String(ev._id) });
   if (send) after(send);
   after(() => writeRequestDoc(db, id));
-  return json(session, { request: publicRequest(doc, session.uid) });
+  return json(session, { request: publicRequest(doc, session.uid, session.isAdmin) });
 });

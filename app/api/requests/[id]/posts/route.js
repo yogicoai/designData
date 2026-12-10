@@ -8,14 +8,13 @@ import { MAX_POST_FILES, filesText } from '@/lib/shared/files';
 import { logEvent, clip } from '@/lib/server/events';
 import { notifyPeople } from '@/lib/server/push';
 import { staffIds } from '@/lib/server/users';
-import { statusOf, liveOf } from '@/lib/shared/model';
+import { statusOf, stageOf, liveOf, sentRound, roundWord } from '@/lib/shared/model';
 import { userLabel } from '@/lib/shared/users';
 import { catAllowed, isRevCat, catLabel, TALK } from '@/lib/shared/posts';
 import { bizDays } from '@/lib/shared/dates';
 import { teamsOf } from '@/lib/shared/constants';
 import { safeRel } from '@/lib/server/storage';
 import { recountRevs } from '@/lib/server/revs';
-import { startOnDeliver } from '@/lib/server/stage';
 
 /* 전달 사항 남기기
    게시글 { cat(항목), text, images(이미지 id), files([{ id, name }] 그 밖의 파일), tags(알림 받을 계정) } · 댓글/대댓글 { parent, text }
@@ -43,7 +42,7 @@ export const POST = handle(async (req, { params }) => {
   if (!text) return fail('invalid', marks.length || b.parent ? '남길 내용을 적어 주세요.' : '남길 내용을 적거나 이미지에 고칠 곳을 표시해 주세요.');
   const now = nowIso();
   const left = bizDays(liveOf(r, rv));
-  const base = { _id: newPostId(), rid: id, text, by: session.uid, byName: session.label, staff: session.staff, at: now, left, round: r.results?.round || 0 };
+  const base = { _id: newPostId(), rid: id, text, by: session.uid, byName: session.label, staff: session.staff, at: now, left, round: sentRound(r) }; // round = 이 글을 남길 때 요청자가 받아 본 차수(12-09)
 
   /* ── 댓글 · 대댓글 ── */
   if (b.parent) {
@@ -66,6 +65,8 @@ export const POST = handle(async (req, { params }) => {
   /* ── 게시글 ── */
   const cat = String(b.cat || TALK); // 항목을 안 고르면 그냥 댓글
   if (!catAllowed(r.team, cat)) return fail('invalid', '항목을 골라 주세요.');
+  // 12-09: 고친 곳 알리기(예전 '완료 보고')도 '시안' 탭의 [N차 시안 보내기]로만 — 요청자 확인 차례가 '보낸 차수' 하나로만 생기게
+  if (cat === 'done') return fail('invalid', `고친 곳은 ‘${roundWord(r)}’ 탭에서 보내 주세요.`);
   const rev = isRevCat(cat);
   const mine = !!r.ownerId && r.ownerId === session.uid;
   if (rev && !mine && !session.isAdmin) return fail('forbidden', `${catLabel(cat)}은 요청자(${r.name})만 남길 수 있어요. 고칠 점은 요청자에게 전해 주세요.`, 403);
@@ -91,11 +92,6 @@ export const POST = handle(async (req, { params }) => {
   } else {
     await db.collection('requests').updateOne({ _id: id }, { $inc: { 'posts.count': 1 }, $set: { 'posts.at': now, updatedAt: now } });
   }
-  // 담당 팀의 완료 보고 = 요청자 확인 차례 (완성본 파일 없이 캡처로 끝나는 사이트 수정 · 오류 수정)
-  if (cat === 'done' && session.isAdmin) {
-    await db.collection('requests').updateOne({ _id: id }, { $set: { reported: { at: now, by: session.label } } });
-    if (!r.withdrawn) await startOnDeliver(db, id, session, '완료 보고가 올라와 ‘검토’로');
-  }
   // 피드 카드의 '댓글 N · 마지막 댓글' 미리보기
   await db.collection('requests').updateOne({ _id: id }, { $inc: { 'chat.n': 1 }, $set: { 'chat.last': { byName: session.label, text: clip(text, 80), at: now, ...(cat !== TALK ? { cat } : {}) } } });
   const put = new Set(await attachPostFiles(db, r, [...ids, ...files.map((f) => f.id)], session.uid));
@@ -115,10 +111,12 @@ export const POST = handle(async (req, { params }) => {
     await recountRevs(db, id);
     // 새 수정 요청이 오면 '최종 확인'은 다시 열림
     await db.collection('requests').updateOne({ _id: id, confirmedAt: { $exists: true } }, { $unset: { confirmedAt: '' } });
-    // 완료한 요청에 수정 요청이 오면 다시 '진행' (12-02 사용자: "완료 처리했는데 재수정이 들어가면 다시 수정으로 돌아가고")
+    // 완료한 요청에 수정 요청이 오면 다시 엶 (12-02 사용자: "완료 처리했는데 재수정이 들어가면 다시 수정으로 돌아가고")
+    // DB 는 progress — 시안을 보낸 요청이면 화면은 '검토'(12-10 시안이 오가는 동안은 검토 안에서), 아니면 '진행'
     if (s === 'done') {
       const u = await db.collection('reviews').updateOne({ _id: id, status: 'done' }, { $set: { status: 'progress', updatedAt: now } });
-      if (u.modifiedCount) await logEvent(db, id, 'review', session, { changes: [{ k: 'status', label: '상태', from: 'done', to: 'progress' }], auto: `${catLabel(cat)}이 와서 다시 ‘진행’으로` });
+      const toSt = stageOf(await db.collection('requests').findOne({ _id: id }), { status: 'progress' });
+      if (u.modifiedCount) await logEvent(db, id, 'review', session, { changes: [{ k: 'status', label: '상태', from: 'done', to: 'progress', fromSt: 'done', toSt }], auto: `${catLabel(cat)}이 와서 다시 ${toSt === 'check' ? '‘검토’로' : '‘진행’으로'}` });
     }
   }
 

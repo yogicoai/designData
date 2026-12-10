@@ -24,7 +24,7 @@ export const H4 = ({ ic, children }) => (
 /* 상태 색 — --c = 바탕 · 테두리 색, --ci = 연한 바탕 위 글자 색 (노랑 · 주황은 따로 정한 진한 색, desk.css --s-*-ink) */
 export const stageVars = (k) => ({ '--c': `var(--s-${k})`, '--ci': `var(--s-${k}-ink)` });
 
-/* 상태 이름표 — 아이콘 + 이름. s = 화면 상태(요청 · 예정 · 진행 · 검토 · 완료 · 보류/취소/철회, lib/shared/model.js stageOf) */
+/* 상태 이름표 — 아이콘 + 이름. s = 화면 상태(요청 · 진행 · 검토 · 완료 · 보류/취소/철회, lib/shared/model.js stageOf) */
 export function Chip({ s }) {
   const st = SMAP[s] || SMAP.withdrawn;
   return <span className="chip" style={stageVars(st.k)}><Icon name={st.icon} size={13} />{st.label}</span>;
@@ -60,9 +60,19 @@ export function AlertBox({ title, msg, onClose }) {
   );
 }
 
-/* 이미지 크게 보기 — 앱이 저장한 이미지면 아래에 다운로드(원본) · 드롭박스 링크 복사 */
-export function Lightbox({ src, onClose, toast }) {
+/* 이미지 크게 보기 — 앱이 저장한 이미지면 아래에 다운로드(원본) · 드롭박스 링크 복사
+   list(같이 보는 이미지들)가 있으면 ‹ › 버튼 · 좌우 화살표 키로 넘겨 봄 (12-10 — 시안이 여러 장일 때) */
+export function Lightbox({ src, list, onNav, onClose, toast }) {
   const [link, setLink] = useState({ src: '', url: '', busy: false });
+  const at = src && list ? list.indexOf(src) : -1;
+  const many = at >= 0 && list.length > 1 && !!onNav;
+  const step = (d) => onNav(list[(at + d + list.length) % list.length]);
+  useEffect(() => {
+    if (!many) return undefined;
+    const onKey = (e) => { if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
   if (!src) return null;
   const act = fileActions(src);
   const shown = link.src === src ? link : { url: '', busy: false };
@@ -83,6 +93,13 @@ export function Lightbox({ src, onClose, toast }) {
     <div className="lightbox" role="dialog" aria-label="이미지 크게 보기" onClick={onClose}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={src} alt="크게 본 이미지" />
+      {many && (
+        <>
+          <button type="button" className="lb-nav prev" aria-label="이전 이미지" onClick={(e) => { e.stopPropagation(); step(-1); }}><Icon name="left" size={26} /></button>
+          <button type="button" className="lb-nav next" aria-label="다음 이미지" onClick={(e) => { e.stopPropagation(); step(1); }}><Icon name="right" size={26} /></button>
+          <span className="lb-count mono" onClick={(e) => e.stopPropagation()}>{`${at + 1} / ${list.length}`}</span>
+        </>
+      )}
       {act && (
         <div className="lb-bar" onClick={(e) => e.stopPropagation()}>
           <a className="btn sm" href={act.dl}><Icon name="download" size={16} />다운로드</a>

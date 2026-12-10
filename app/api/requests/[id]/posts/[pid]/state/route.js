@@ -7,6 +7,7 @@ import { staffIds } from '@/lib/server/users';
 import { recountRevs } from '@/lib/server/revs';
 import { revLabel } from '@/lib/shared/revs';
 import { teamsOf } from '@/lib/shared/constants';
+import { sentRound } from '@/lib/shared/model';
 
 /* 수정 요청 단계 { to, round? } (12-02)
    담당 팀: 확인함(seen) · 수정 중(doing) · 반영 완료(done, 몇 차본에) — 요청자에게 알림
@@ -28,12 +29,12 @@ export const POST = handle(async (req, { params }) => {
   if (STAFF_TO.includes(to)) {
     if (!session.isAdmin) return fail('forbidden', '수정 단계는 담당 팀이 바꿔요.', 403);
   } else if (to === 'ok') {
-    if (!mine && !session.isAdmin) return fail('forbidden', '확인 완료는 요청자가 눌러요.', 403);
+    if (!mine && !session.isAdmin) return fail('forbidden', '확정은 요청자가 눌러요.', 403);
     if (cur !== 'done') return fail('invalid', '반영 완료된 뒤에 확인할 수 있어요.');
   } else return fail('invalid', '알 수 없는 단계예요.');
   if (to === cur) return json(session, { ok: true, same: true });
   const now = nowIso();
-  const round = to === 'done' ? Math.max(0, parseInt(b.round) || r.results?.round || 0) : undefined;
+  const round = to === 'done' ? Math.max(0, parseInt(b.round) || sentRound(r)) : undefined;
   await db.collection('posts').updateOne({ _id: pid }, {
     $set: { rs: to, rsAt: now, ...(to === 'done' ? { rsRound: round } : {}) },
     $push: { stateLog: { to, by: session.uid, byName: session.label, at: now, ...(round ? { round } : {}) } },

@@ -5,7 +5,7 @@ import { cleanReview, isInvalid, writeRequestDoc } from '@/lib/server/requests';
 import { logEvent, diffReview } from '@/lib/server/events';
 import { notifyOwner } from '@/lib/server/push';
 import { requesterCompletes } from '@/lib/shared/revs';
-import { stageOf, statusLabel, isAcked, turnAuto } from '@/lib/shared/model';
+import { stageOf, statusLabel, isAcked, turnAuto, roundWord } from '@/lib/shared/model';
 import { LEGACY, STAGE_PICK } from '@/lib/shared/constants';
 
 /* 진행률 · 지금 하는 일만 바꾼 기록은, 같은 사람이 10분 안에 또 바꾸면 앞 줄에 합침 (12-02: '없음 → 50%', '50% → 80%' 두 줄 대신 '없음 → 80%' 한 줄).
@@ -35,29 +35,30 @@ async function logReview(db, id, session, changes) {
 }
 
 /* 담당 팀 처리 정보 저장 (상태·담당·확정 일정·미팅·메모) — 바뀐 항목은 진행 이력에, 상태가 바뀌면 요청자에게 알림
-   stage(12-04) = 화면의 상태 6개: 예정 · 검토는 저장값(status)이 아니라 ackAt(확인한 때) · turn(손으로 바꾼 차례)으로 남긴다.
-   stage 없이 status 만 보내도 됨(진행률 · 일정만 저장할 때) — 요청 상태에서 담당 · 일정 · 메모를 저장하면 확인한 것으로 보고 '예정'이 됨 */
+   stage = 화면의 상태(요청 · 진행 · 검토 · 완료 · 보류 · 취소): 검토는 저장값(status)이 아니라 turn(손으로 바꾼 차례)으로 남긴다.
+   12-09 '예정' 없앰 — 요청 → 진행 = 작업 시작(요청자에게 '작업 시작' 알림). 요청 상태에서 담당 · 일정 · 메모만 저장하면 상태는 그대로
+   stage 없이 status 만 보내도 됨(일정만 저장할 때) */
 export const PUT = handle(async (req, { params }) => {
   const { id } = await params;
   const session = await getSession();
   if (!session.isAdmin) return fail('forbidden', '담당 팀(디자인 · VMD · 개발) 계정만 저장할 수 있어요.', 403);
   const body = (await req.json().catch(() => null)) || {};
   const stage = STAGE_PICK.includes(body.stage) ? body.stage : '';
-  if (stage) body.status = stage === 'plan' ? 'review' : stage === 'check' ? 'progress' : stage;
+  if (stage) body.status = stage === 'check' ? 'progress' : stage;
   let d;
   try { d = cleanReview(body); } catch (e) { if (isInvalid(e)) return fail('invalid', e.message); throw e; }
   const db = await getDb();
   const r = await db.collection('requests').findOne({ _id: id });
   if (!r) return fail('not_found', '요청서를 찾을 수 없어요.', 404);
   const before = await db.collection('reviews').findOne({ _id: id });
-  // 간단 요청 · 오류 신고는 요청자가 '확인 완료'를 눌러야 완료 (담당 팀은 완성본 · 완료 보고까지)
+  // 간단 요청 · 오류 신고는 요청자가 [이대로 확정]을 눌러야 완료 (담당 팀은 시안 보내기까지)
   if (d.status === 'done' && (LEGACY[before?.status] || before?.status) !== 'done' && requesterCompletes(r) && !r.confirmedAt) {
-    return fail('forbidden', '간단 요청 · 오류 신고는 요청자가 [확인 완료]를 눌러야 완료돼요. 완성본을 올리거나 ‘고친 곳 알리기’로 완료 보고를 보내면 요청자에게 확인 요청이 가요.', 403);
+    return fail('forbidden', `간단 요청 · 오류 신고는 요청자가 [이대로 확정]을 눌러야 완료돼요. ‘${roundWord(r)}’ 탭에서 보내면 요청자에게 확정 요청이 가요.`, 403);
   }
   const now = nowIso();
   const was = stageOf(r, before); // 저장 전 화면 상태
   const changes = diffReview(before, d, r);
-  // 확인한 때 — [확인했어요] · 상태를 앞으로 옮김 · 담당/일정/메모 저장. '요청'으로 되돌리면 지움
+  // 담당 팀이 처음 손댄 때 (기록용 — 12-09 '예정'을 없앤 뒤로 화면엔 안 씀). '요청'으로 되돌리면 지움
   let ackAt = isAcked(before) ? before.ackAt || before.updatedAt || now : '';
   let ackBy = ackAt ? before.ackBy || '' : '';
   if (stage === 'review') { ackAt = ''; ackBy = ''; } else if (!ackAt && (stage || d.status !== 'review' || changes.some((c) => c.k !== 'status'))) { ackAt = now; ackBy = session.label; }
@@ -72,14 +73,15 @@ export const PUT = handle(async (req, { params }) => {
   }
   const st = stageOf(r, doc); // 저장 뒤 화면 상태
   const moved = st !== was;
-  const acked = was === 'review' && st === 'plan';
   const sc = changes.find((c) => c.k === 'status');
-  if (sc) { sc.fromSt = was; sc.toSt = st; } else if (moved && !acked) changes.push({ k: 'turn', label: '상태', from: statusLabel(was), to: statusLabel(st) });
-  const ackEv = acked ? await logEvent(db, id, 'ack', session, d.start ? { start: d.start } : {}) : null;
+  if (sc) { sc.fromSt = was; sc.toSt = st; } else if (moved) changes.push({ k: 'turn', label: '상태', from: statusLabel(was), to: statusLabel(st) });
   const ev = changes.length ? await logReview(db, id, session, changes) : null;
   let send = null;
-  if (ackEv) send = await notifyOwner(db, r, 'ack', session.uid, { eventId: String(ackEv._id), from: session.label, start: d.start });
-  else if (ev && moved) send = await notifyOwner(db, r, 'status', session.uid, { eventId: String(ev._id), status: st, who: d.designer || r.assignee || '', note: ['cancel', 'hold'].includes(d.status) ? d.note : '' });
+  // '작업자 지정'(12-10) 간단 요청에 담당자가 완료 날짜를 정하거나 바꿈 — 요청자에게 그 날짜를 알림
+  const dueSet = r.liveBy === 'staff' && !r.live && changes.some((c) => c.k === 'live' && c.to);
+  // 요청 → 진행 = 작업 시작 — 요청자 알림도 '작업 시작'으로 (begin)
+  if (ev && moved) send = await notifyOwner(db, r, 'status', session.uid, { eventId: String(ev._id), status: st, begin: was === 'review' && st === 'progress', live: dueSet ? d.live : '', who: d.designer || r.assignee || '', note: ['cancel', 'hold'].includes(d.status) ? d.note : '' });
+  else if (ev && dueSet) send = await notifyOwner(db, r, 'due', session.uid, { eventId: String(ev._id), live: d.live, who: d.designer || r.assignee || '' });
   // 지금 하는 일을 새로 적었으면 요청자에게도 알림 (상태가 같이 바뀌지 않았을 때)
   else if (ev && changes.some((c) => c.k === 'now') && d.now) send = await notifyOwner(db, r, 'progress', session.uid, { eventId: String(ev._id), text: d.now, pct: d.pct, from: session.label });
   if (send) after(send);

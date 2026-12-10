@@ -1,27 +1,29 @@
 'use client';
-/* 요청 상세의 '전달 사항' 탭 · '진행 이력' 탭 (2026-12-01)
-   사용자: "더 쉽게 — 하나의 프로젝트 안에서 요청하고 받고" · "상세가 길다 · 쓰기가 번거롭다 · 확인 표시가 많다 · 이력이 너무 자세하다"
-   - 전달 사항 = 그 프로젝트의 주고받기: 맨 위 완성본(받기) → [수정 요청] [자료 전달] [완료 보고] … 버튼 하나로 쓰기 시작(요청하기)
-     → 게시글(댓글·답글·수정). 알림 받는 사람은 자동(요청자 → 담당 팀, 담당 팀 → 요청자), 바꿀 때만 '바꾸기'.
-   - 확인 표시는 짧게(한 사람이면 '○○ 확인 12/3 14:22', 여럿이면 '확인 1/2' → 누르면 이름·시각), 댓글엔 안 붙임.
-   - 진행 이력은 큰 일만(접수 · 요청서 일정 변경 · 처리 · 완성본 · 수정·보완 요청 · 철회). 자세한 기록은 DB 에 그대로(리포트용). */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+/* 요청 상세의 글 · 진행 기록 (2026-12-01, 12-09 다시 짬)
+   12-09 사용자: "1차 완성 → 확인이면 완료 / 1차 완성 → 수정 요청 → 수정본 → 완료 · 뒤죽박죽이라 헷갈려 · 여기서 댓글은 삭제"
+   → 상세에는 댓글 · 답글 칸이 없음(피드 카드 댓글은 그대로). 글은 '시안' 탭(components/Delivery.jsx)에서만:
+     - 수정 요청(요청자): 받은 시안 이미지 위에 고칠 곳 표시 + 글 → '반영 전'
+     - 보내기(담당 팀): 올린 파일 + 한마디 · 고친 곳 캡처 → [N차 시안 보내기] — app/api/requests/[id]/send (12-10 예전 [보내기] · [수정 완료])
+   수정 요청 하나 = 반영 전 → 'N차 시안에 반영'(보낼 때 한꺼번에) → 확정(요청자 [이대로 확정] 때 한꺼번에). 예전의 확인함 · 수정 중 단계 버튼은 없앰
+   - 확인 표시는 짧게(한 사람이면 '○○ 확인 12/3 14:22', 여럿이면 '확인 1/2' → 누르면 이름·시각)
+   - 진행 기록은 큰 일만(접수 · 요청서 수정(칸마다 추가 · 수정 · 삭제) · 처리 · 보냄 · 수정 요청 · 확정) */
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon, RefImg } from './ui';
-import ResultsPanel from './ResultsPanel';
 import { Avatar } from './FeedView';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
 import { canHideEvent, describeEvent, isBig } from '@/lib/shared/history';
-import { REV_STATES, revLabel, revIndex } from '@/lib/shared/revs';
-import { teamsOf } from '@/lib/shared/constants';
+import { revTag, revWaiting } from '@/lib/shared/revs';
+import { roundTitle } from '@/lib/shared/model';
+import { josa } from '@/lib/shared/josa';
 import { api } from '@/lib/client/api';
 import { MAX_POST_FILES } from '@/lib/shared/files';
 import { useAttach, droppedFiles, busyText, FileRows, FileList } from './Attach';
 import { fmtKst, bizBetween } from '@/lib/shared/dates';
-import { catsFor, catLabel, isRevCat, TALK } from '@/lib/shared/posts';
+import { catLabel } from '@/lib/shared/posts';
 
 const MAX_IMG = 10;
 const POLL_MS = 20000;
-const staffTxt = (k) => (k === '전체' ? '마스터' : `${k} 담당`);
+export const staffTxt = (k) => (k === '전체' ? '마스터' : `${k} 담당`);
 
 /* ---------- 데이터: 열어 둔 동안 20초마다 · 열면 이 요청에 온 내 알림은 확인 ---------- */
 export function useActivity(r, rv, onRead) {
@@ -31,7 +33,7 @@ export function useActivity(r, rv, onRead) {
     try { setData(await api(`/api/requests/${r.id}/activity`)); setErr(''); }
     catch (e) { setErr(e?.message || '기록을 불러오지 못했어요.'); }
   }, [r.id]);
-  useEffect(() => { load(); }, [load, r.updatedAt, rv.updatedAt, r.results?.at]);
+  useEffect(() => { load(); }, [load, r.updatedAt, rv.updatedAt, r.results?.at, r.sent?.at]);
   useEffect(() => {
     const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, POLL_MS);
     return () => clearInterval(t);
@@ -65,115 +67,59 @@ export function ReadMark({ recv }) {
   );
 }
 
-/* ---------- 알림 받을 사람 고르기 ---------- */
-function TagPicker({ roster, value, onChange, meId }) {
-  const people = useMemo(() => roster.filter((p) => p.login && p.id !== meId), [roster, meId]);
-  const byDept = useMemo(() => {
-    const m = new Map();
-    for (const p of people) { if (!m.has(p.team)) m.set(p.team, []); m.get(p.team).push(p); }
-    return [...m.entries()];
-  }, [people]);
-  const nameOf = (id) => { const p = roster.find((x) => x.id === id); return p ? `${p.name} ${p.title}` : '알 수 없음'; };
-  return (
-    <div className="tag-row">
-      {value.map((id) => (
-        <span key={id} className="tag">{nameOf(id)}<button type="button" aria-label={`${nameOf(id)} 빼기`} onClick={() => onChange(value.filter((x) => x !== id))}>✕</button></span>
-      ))}
-      <select aria-label="알림 받을 사람 추가" value="" onChange={(e) => { const id = e.target.value; if (id && !value.includes(id)) onChange([...value, id]); }}>
-        <option value="">+ 사람 추가</option>
-        {byDept.map(([dept, list]) => (
-          <optgroup key={dept} label={dept}>
-            {list.map((p) => <option key={p.id} value={p.id} disabled={value.includes(p.id)}>{`${p.name} ${p.title}${p.staff ? ` · ${staffTxt(p.staff)}` : ''}`}</option>)}
-          </optgroup>
-        ))}
-      </select>
-    </div>
-  );
-}
-
-/* ---------- 쓰기: Flow 댓글 칸 (12-02) — 기본은 그냥 '댓글', 필요할 때 항목(수정 요청·자료 전달·완료 보고 …)을 고름 ---------- */
-function quickCats(r, me, canRev) {
-  const team = r.team || '디자인';
-  const pick = me.isAdmin && !r.mine
-    ? ['done', 'material', 'schedule']
-    : canRev
-      ? ['fix', 'supplement', team === '개발' ? 'direction' : 'sku', 'material']
-      : ['material', team === '개발' ? 'direction' : 'sku'];
-  return pick.filter((k) => catsFor(team).includes(k));
-}
-
-/* mode: 'rev' = 수정 요청 탭 — 늘 펼침 · 수정/보완 요청만 · 이미지부터(완성본 차수를 골라 누르거나 캡처를 붙이면 바로 표시 화면)
-         'talk' = 댓글 탭 (수정 요청 항목 없음) */
+/* ---------- 쓰는 칸: 수정 요청(mode 'rev') · 보내기(mode 'send') ----------
+   이미지부터 — 완성본 · 수정본 이미지를 누르거나 캡처를 붙이면(Ctrl+V) 바로 표시 화면. 그다음 덧붙일 말(선택)
+   res = 완성본 목록(GET /results, Delivery 가 읽음) · send = { n, title, label, files } 이번에 보낼 차수 */
 const resUrl = (id, p) => `/api/requests/${id}/results/file?p=${encodeURIComponent(p)}`;
 const baseName = (p) => String(p).split('/').pop();
-function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
+/* noteImgs = 보낸 글에 붙은 이미지 [{ n, src }] — 파일 없이 캡처로만 보낸 차수도 그 차수 시안으로 골라 표시 (12-10)
+   onFiles = 보내기 칸(send)에 붙여 넣거나 끌어다 놓은 파일을 받을 곳 — 'N차 시안 올리기'로 (12-10 사용자: 보내기 칸의
+   '고친 곳이 있으면 이미지 위에 표시 (선택)'은 필요 없고 시안 올리기는 한 곳만 → 보내기 칸 = 요청자에게 한마디 + [N차 시안 보내기]) */
+export function Composer({ r, s, me, toast, onZoom, onPosted, ask, mode, res, send, onCancel, noteImgs, onFiles }) {
+  const sendMode = mode === 'send';
   const closed = s === 'withdrawn' || s === 'cancel';
-  const canRev = !closed && (r.mine || me.isAdmin);
-  const doneMode = mode === 'done'; // 담당 팀 완료 보고 — 고친 곳 표시 (12-02 사용자: "사이트 수정은 완성본 올릴 때 캡처로 이 부분 수정까지 표시해서")
-  const revMode = mode === 'rev' || doneMode; // 이미지부터 쓰는 칸
-  const allowed = doneMode ? ['done'] : catsFor(r.team).filter((k) => (revMode ? canRev && isRevCat(k) : mode === 'talk' ? !isRevCat(k) && k !== 'done' : canRev || !isRevCat(k)));
-  const quick = revMode ? allowed : quickCats(r, me, canRev).filter((k) => allowed.includes(k));
-  const more = revMode ? [] : allowed.filter((k) => !quick.includes(k));
-  const def = doneMode ? 'done' : revMode ? 'fix' : TALK;
-  const login = (id) => roster.find((p) => p.id === id)?.login;
-  const autoTo = useCallback(() => {
-    const ids = new Set();
-    if (me.isAdmin) { if (r.ownerRef && r.ownerRef !== me.uid) ids.add(r.ownerRef); } // 담당 팀 → 요청자
-    else {
-      roster.filter((p) => teamsOf(r).includes(p.staff) && p.id !== me.uid).forEach((p) => ids.add(p.id)); // 요청자 → 이 요청 담당 팀 (협업이면 두 팀)
-      if (!r.mine && r.ownerRef && r.ownerRef !== me.uid) ids.add(r.ownerRef); // 다른 직원 → 요청자에게도
-    }
-    return [...ids].filter(login);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roster, r.ownerRef, r.team, r.teams, r.mine, me.uid, me.isAdmin]);
-
-  const [cat, setCat] = useState(def);
   const [text, setText] = useState('');
-  const [focus, setFocus] = useState(false);
-  const [tags, setTags] = useState(autoTo);
-  const [editTo, setEditTo] = useState(false);
   const at = useAttach({
     role: 'fb', toast, imgWord: '캡처', maxImg: MAX_IMG, maxFiles: MAX_POST_FILES,
-    // 수정 요청 탭: 붙인 캡처는 올라가자마자 표시 화면으로 (말 대신 이미지 위에 '이 부분')
-    onImage: (id, first) => { if (revMode && first) setMarking((m) => m || { src: '/api/files/' + id, name: '붙인 캡처' }); },
+    // 붙인 캡처는 올라가자마자 표시 화면으로 (말 대신 이미지 위에 '이 부분')
+    onImage: (id, first) => { if (first) setMarking((m) => m || { src: '/api/files/' + id, name: '붙인 캡처' }); },
   });
   const imgs = at.imgs;
-  const [marks, setMarks] = useState([]); // 수정 위치 표시 [{src, x, y, note, t?…}] — 이미지별로 붙어 있음
+  const addFiles = (files) => (sendMode && onFiles ? onFiles(files) : at.add(files));
+  const [marks, setMarks] = useState([]); // 위치 표시 [{src, x, y, note, t?…}] — 이미지별로 붙어 있음
   const [marking, setMarking] = useState(null); // 지금 표시하는 이미지 { src, name }
-  const [rounds, setRounds] = useState(null); // 수정 요청 탭: 이미지가 있는 완성본 차수 [{ n, imgs }] 최신 먼저
-  const [pick, setPick] = useState(0); // 고른 차수 (0 = 최신)
+  const [pick, setPick] = useState(0); // 고른 차수 (0 = 맨 앞)
   const [busy, setBusy] = useState(false);
   const fileRef = useRef(null);
   const taRef = useRef(null);
   const boxRef = useRef(null);
-  const expanded = revMode || focus || !!text || cat !== TALK || imgs.length > 0 || at.files.length > 0 || marks.length > 0;
 
-  // 항목을 고르면 그 칸이 보이게 — 위에 고정된 줄에 가리지 않게 scroll-padding 을 씀
-  const open = (k) => { setCat(k); setFocus(true); setTimeout(() => { taRef.current?.focus({ preventScroll: true }); boxRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 0); };
-  // 바깥(예: 진행 중 '요청서 수정')에서 '수정 요청으로 남겨 주세요' → 그 항목으로 열기
-  // 완성본의 '수정 위치 표시' 를 누르고 왔으면 그 이미지로 바로 찍기
+  // 표시할 수 있는 이미지 — 수정 요청: 받은 차수(최신 먼저, 보낸 글의 이미지 포함) / 보내기: 이번에 보낼(아직 안 보낸) 차수
+  // 12-10 사용자: 캡처로만 보낸 2차에 [수정 요청하기]를 누르면 1차 시안이 나왔음 → 보낸 글의 이미지도 그 차수 것으로
+  const sentN = res?.sent || 0;
+  const byN = new Map();
+  for (const g of res?.rounds || []) {
+    if (!g.n || (sendMode && g.n <= sentN)) continue;
+    const list = g.files.filter((f) => f.image).map((f) => ({ src: resUrl(r.id, f.p), name: baseName(f.p) }));
+    if (list.length) byN.set(g.n, list);
+  }
+  if (!sendMode) {
+    for (const x of noteImgs || []) {
+      const list = byN.get(x.n) || [];
+      if (!list.some((y) => y.src === x.src)) byN.set(x.n, [...list, { src: x.src, name: x.name || '보낸 글의 이미지' }]);
+    }
+  }
+  const shown = [...byN].map(([n, list]) => ({ n, list })).sort((a, b) => b.n - a.n);
+  const curRound = shown.find((g) => g.n === pick) || shown[0];
+
+  // 바깥(지금 할 일 버튼 · 이미지의 [수정 위치 표시])에서 열기 — 그 이미지로 바로 표시
   useEffect(() => {
-    if (!ask?.cat) return;
-    if (ask.cat === TALK ? revMode : !allowed.includes(ask.cat)) return;
-    open(ask.cat);
+    if (!ask?.n) return;
     if (ask.mark) setMarking(ask.mark);
-    /* eslint-disable-next-line react-hooks/exhaustive-deps */
-  }, [ask?.n]);
+    setTimeout(() => { boxRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); if (!ask.mark) taRef.current?.focus({ preventScroll: true }); }, 60);
+  }, [ask?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 수정 요청 탭: 완성본 차수 전부 (최신만이 아니라 1차 · 2차 … 골라서 표시)
-  const hasRes = (r.results?.round || 0) > 0;
-  const resAt = r.results?.at;
-  useEffect(() => {
-    if (!revMode || !(canRev || doneMode) || !hasRes) return undefined;
-    let alive = true;
-    api(`/api/requests/${r.id}/results`).then((j) => {
-      if (!alive) return;
-      setRounds((j.rounds || []).filter((g) => g.n && g.files.some((f) => f.image)).map((g) => ({ n: g.n, imgs: g.files.filter((f) => f.image).map((f) => f.p) })).sort((a, b) => b.n - a.n));
-    }).catch(() => {});
-    return () => { alive = false; };
-  }, [revMode, canRev, doneMode, hasRes, r.id, resAt]);
-
-  // 수정 요청 탭이 보이는 동안은 어디를 누른 상태든 Ctrl+V 로 캡처 붙이기 → 올라가면 바로 표시 화면
+  // 이 칸이 보이는 동안은 어디를 누른 상태든 Ctrl+V 로 캡처 붙이기 → 올라가면 바로 표시 화면
   const pasteRef = useRef(null);
   pasteRef.current = (e) => {
     const box = boxRef.current;
@@ -185,108 +131,66 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
     const files = [...(e.clipboardData?.files || [])];
     if (!files.length) return;
     e.preventDefault();
-    at.add(files);
+    addFiles(files);
   };
   useEffect(() => {
-    if (!revMode || !(canRev || (doneMode && me.isAdmin))) return undefined;
+    if (closed) return undefined;
     const on = (e) => pasteRef.current?.(e);
     document.addEventListener('paste', on);
     return () => document.removeEventListener('paste', on);
-  }, [revMode, canRev, doneMode, me.isAdmin]);
+  }, [closed]);
 
-  function reset() { setCat(def); setText(''); at.clear(); setMarks([]); setTags(autoTo()); setEditTo(false); setFocus(false); }
+  function reset() { setText(''); at.clear(); setMarks([]); }
   const doneMarking = (list) => {
     const src = marking.src;
     setMarks((cur) => replaceMarks(cur, src, list));
     setMarking(null);
-    if (list.length && cat === TALK && allowed.includes('fix')) setCat('fix');
   };
   const nOn = (src) => marks.filter((m) => m.src === src).length;
   const removeImg = (x) => { at.removeImg(x, true); setMarks((cur) => cur.filter((m) => m.src !== '/api/files/' + x.id)); };
-  const fileRows = <FileRows files={at.files} onRemove={(x) => at.removeFile(x, true)} />;
+  const filled = !!text.trim() || imgs.length > 0 || at.files.length > 0 || marks.length > 0;
 
   async function submit() {
-    if (!text.trim() && !marks.length && !at.files.length) { toast(doneMode ? '고친 곳을 이미지에 표시하거나, 무엇을 고쳤는지 적어 주세요.' : revMode ? '이미지에 고칠 곳을 표시하거나, 어떻게 고칠지 적어 주세요.' : '내용을 적어 주세요.'); taRef.current?.focus(); return; }
     if (at.busy) { toast('파일을 올리는 중이에요. 다 올라가면 다시 눌러 주세요.'); return; }
+    if (!sendMode && !text.trim() && !marks.length && !at.files.length) { toast('이미지에 고칠 곳을 표시하거나, 어떻게 고칠지 적어 주세요.'); taRef.current?.focus(); return; }
+    if (sendMode && !filled && !(send?.files > 0)) { toast(`보낼 것이 없어요.\n${send.title} 파일을 올리거나, 고친 화면을 캡처해 붙여 넣거나, 글을 적어 주세요.`); return; }
     setBusy(true);
     try {
-      const j = await api(`/api/requests/${r.id}/posts`, { method: 'POST', body: { cat, text: text.trim(), images: imgs.map((x) => x.id).filter(Boolean), files: at.files.filter((x) => x.id).map(({ id, name }) => ({ id, name })), tags, marks } });
-      reset();
-      toast(doneMode ? '완료 보고를 보냈어요. 요청자에게 확인 요청이 갔어요.' : j.notified ? `남겼어요. ${j.notified}명에게 알림이 갔어요.` : '남겼어요.');
+      const body = { text: text.trim(), images: imgs.map((x) => x.id).filter(Boolean), files: at.files.filter((x) => x.id).map(({ id, name }) => ({ id, name })), marks };
+      if (sendMode) {
+        const j = await api(`/api/requests/${r.id}/send`, { method: 'POST', body: { ...body, n: send.n } });
+        reset();
+        toast(`${josa(roundTitle(j.n, r), '을')} 보냈어요. 요청자에게 알림이 갔어요.`);
+      } else {
+        await api(`/api/requests/${r.id}/posts`, { method: 'POST', body: { ...body, cat: 'fix' } });
+        reset();
+        toast(r.mine ? '수정 요청을 보냈어요. 담당 팀에 알림이 갔어요.' : '수정 요청을 남겼어요.');
+      }
       onPosted();
     } catch (e) {
       toast(e?.message || '보내지 못했어요. 다시 시도해 주세요.');
     } finally { setBusy(false); }
   }
 
-  const nameOf = (id) => { const p = roster.find((x) => x.id === id); return p ? `${p.name} ${p.title}` : ''; };
-  const rev = isRevCat(cat);
-  if (doneMode && !me.isAdmin) return null;
-  if (revMode && !doneMode && !canRev) return <p className="hint qc-no">{closed ? '철회 · 취소된 요청에는 수정 요청을 남길 수 없어요.' : `수정 요청은 요청자(${r.name})와 담당 팀만 남길 수 있어요.\n의견은 ‘댓글’ 탭에 남겨 주세요.`}</p>;
-
-  const shown = rounds?.length ? rounds : hasRes && r.results?.thumbs?.length ? [{ n: r.results.round, imgs: r.results.thumbs }] : [];
-  const curRound = shown.find((g) => g.n === pick) || shown[0];
+  if (closed) return null;
   const editor = marking && <MarkEditor src={marking.src} name={marking.name} marks={marks.filter((m) => m.src === marking.src)} start={startOf(marks, marking.src)} onClose={() => setMarking(null)} onDone={doneMarking} />;
-  const fileInput = <input type="file" ref={fileRef} multiple hidden onChange={(e) => { at.add([...e.target.files]); e.target.value = ''; }} />;
-  const marksBox = marks.length > 0 && (
-    <div className="qc-marks">
-      <MarksBlock marks={marks} onZoom={onZoom} />
-      <div className="qc-marks-acts">
-        {[...new Set(marks.map((m) => m.src))].map((src, i) => <button key={src} type="button" className="linkbtn" onClick={() => setMarking({ src, name: '' })}>{`${i + 1}번째 이미지 표시 고치기`}</button>)}
-        <button type="button" className="linkbtn dim" onClick={() => setMarks([])}>표시 모두 지우기</button>
-      </div>
-    </div>
-  );
-  const toLine = (
-    <div className="qc-to">
-      <Icon name="bell" size={14} />
-      {editTo ? (
-        <TagPicker roster={roster} value={tags} onChange={setTags} meId={me.uid} />
-      ) : (
-        <span>
-          {tags.length ? `알림: ${tags.map(nameOf).filter(Boolean).join(', ')}` : '알림 받을 사람 없음'}
-          {rev && !me.isAdmin ? ' · 담당 팀에도 자동으로 가요' : ''}
-          <button type="button" className="linkbtn" onClick={() => setEditTo(true)}>{tags.length ? '바꾸기' : '고르기'}</button>
-        </span>
-      )}
-    </div>
-  );
-  const textArea = (ph, rows) => (
-    <textarea
-      ref={taRef}
-      rows={rows}
-      aria-label={revMode ? '덧붙일 말' : '댓글'}
-      placeholder={ph}
-      value={text}
-      onFocus={() => setFocus(true)}
-      onChange={(e) => setText(e.target.value)}
-      onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } }}
-      onPaste={(e) => {
-        const files = [...(e.clipboardData?.files || [])];
-        if (files.length) { e.preventDefault(); at.add(files); }
-      }}
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => { const files = droppedFiles(e.dataTransfer, toast); if (files.length) { e.preventDefault(); e.stopPropagation(); at.add(files); } }}
-    />
-  );
-
-  /* ── 수정 요청 탭: ① 이미지에 표시 → ② 덧붙일 말(선택) → 보내기 ── */
-  if (revMode) return (
-    <div className={'qc on qc-rev' + (doneMode ? ' qc-done' : '')} ref={boxRef} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const files = droppedFiles(e.dataTransfer, toast); if (files.length) { e.preventDefault(); at.add(files); } }}>
-      <div className="qc-title"><Icon name={doneMode ? 'check' : 'flag'} size={16} />{doneMode ? '고친 곳 알리기 (완료 보고)' : '새 수정 요청 남기기'}</div>
-      <div className="qc-step"><b>1</b><span>{doneMode ? '고친 곳을 이미지 위에 표시해 주세요' : '고칠 곳을 이미지 위에 표시해 주세요'}</span><small className="hint-long">{doneMode ? (shown.length ? '고친 화면을 붙여 넣거나(Ctrl+V), 완성본을 눌러 주세요' : '고친 화면을 캡처해 붙여 넣어 주세요(Ctrl+V)') : shown.length ? '완성본을 누르거나, 캡처를 붙여 넣어 주세요(Ctrl+V)' : '화면을 캡처해 붙여 넣어 주세요(Ctrl+V)'}</small></div>
+  const word = sendMode ? '고친 곳' : '고칠 곳';
+  return (
+    <div className={'qc on qc-rev' + (sendMode ? ' qc-done' : '')} ref={boxRef} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const files = droppedFiles(e.dataTransfer, toast); if (files.length) { e.preventDefault(); addFiles(files); } }}>
+      <div className="qc-title"><Icon name={sendMode ? 'check' : 'flag'} size={16} />{sendMode ? `${send.title} 보내기` : '수정 요청하기'}</div>
+      {!(sendMode && onFiles) && (<>
+      <div className="qc-step"><b>1</b><span>{sendMode ? `${word}이 있으면 이미지 위에 표시해 주세요 (선택)` : `${word}을 이미지 위에 표시해 주세요`}</span>
+        <small className="hint-long">{shown.length ? '이미지를 누르거나, 캡처를 붙여 넣어 주세요(Ctrl+V)' : '화면을 캡처해 붙여 넣어 주세요(Ctrl+V)'}</small></div>
       {shown.length > 1 && (
-        <div className="qc-chips" role="group" aria-label="완성본 차수">
-          <span className="qc-k">완성본</span>
-          {shown.map((g, i) => <button key={g.n} type="button" aria-pressed={g.n === curRound?.n} onClick={() => setPick(g.n)}>{`${g.n}차${i === 0 ? ' · 최신' : ''}`}</button>)}
+        <div className="qc-chips" role="group" aria-label="차수">
+          {shown.map((g, i) => <button key={g.n} type="button" aria-pressed={g.n === curRound?.n} onClick={() => setPick(g.n)}>{`${roundTitle(g.n, r)}${i === 0 && !sendMode ? ' · 최신' : ''}`}</button>)}
         </div>
       )}
       <div className="qc-pick-list">
-        {curRound?.imgs.map((p) => {
-          const src = resUrl(r.id, p);
+        {curRound?.list.map(({ src, name }) => {
           const n = nOn(src);
           return (
-            <button key={p} type="button" className={'pk' + (n ? ' on' : '')} title={baseName(p)} onClick={() => setMarking({ src, name: `${curRound.n}차 완성본 · ${baseName(p)}` })}>
+            <button key={src} type="button" className={'pk' + (n ? ' on' : '')} title={name} onClick={() => setMarking({ src, name: `${roundTitle(curRound.n, r)} · ${name}` })}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={src} alt="" loading="lazy" />
               <span>{n ? `${n}곳 표시함` : '눌러서 표시'}</span>
@@ -313,102 +217,60 @@ function Composer({ r, s, me, roster, toast, onZoom, onPosted, ask, mode }) {
           <small>Ctrl+V · 눌러서 고르기</small>
         </button>
       </div>
-      {fileRows}
-      {marksBox}
-      <div className="qc-step"><b>2</b><span>덧붙일 말</span><small className="hint-long">{marks.length ? '안 적어도 돼요' : '이미지 없이 글로만 남겨도 돼요'}</small></div>
-      {textArea(doneMode ? '예) 메인 배너 문구를 고쳐서 사이트에 올렸어요. 확인 부탁드려요.' : marks.length ? '전체적으로 바랄 점이 있으면 적어 주세요 (선택)' : '어디를 어떻게 고치면 되는지 적어 주세요.\n예) 메인 배너 문구 ‘겨울엔요기보’ → ‘겨울엔 요기보’', 2)}
-      {!doneMode && allowed.length > 1 && (
-        <div className="qc-chips" role="group" aria-label="종류">
-          <span className="qc-k">종류</span>
-          {allowed.map((k) => <button key={k} type="button" aria-pressed={cat === k} className="rev" onClick={() => setCat(k)}>{catLabel(k)}</button>)}
+      <FileRows files={at.files} onRemove={(x) => at.removeFile(x, true)} />
+      {marks.length > 0 && (
+        <div className="qc-marks">
+          <MarksBlock marks={marks} onZoom={onZoom} />
+          <div className="qc-marks-acts">
+            {[...new Set(marks.map((m) => m.src))].map((src, i) => <button key={src} type="button" className="linkbtn" onClick={() => setMarking({ src, name: '' })}>{`${i + 1}번째 이미지 표시 고치기`}</button>)}
+            <button type="button" className="linkbtn dim" onClick={() => setMarks([])}>표시 모두 지우기</button>
+          </div>
         </div>
       )}
-      {toLine}
+      </>)}
+      <div className="qc-step">{!(sendMode && onFiles) && <b>2</b>}<span>{sendMode ? '요청자에게 한마디' : '덧붙일 말'}</span><small className="hint-long">{sendMode || marks.length ? '안 적어도 돼요' : '이미지 없이 글로만 남겨도 돼요'}</small></div>
+      <textarea
+        ref={taRef}
+        rows={2}
+        aria-label={sendMode ? '요청자에게 한마디' : '덧붙일 말'}
+        placeholder={sendMode ? (send.n > 1 ? '예) 말씀하신 문구와 색을 고쳤어요. 확인 부탁드려요.' : '예) 1차로 만들어 봤어요. 확인 부탁드려요.') : marks.length ? '전체적으로 바랄 점이 있으면 적어 주세요 (선택)' : '어디를 어떻게 고치면 되는지 적어 주세요.\n예) 메인 배너 문구 ‘겨울엔요기보’ → ‘겨울엔 요기보’'}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } }}
+        onPaste={(e) => { const files = [...(e.clipboardData?.files || [])]; if (files.length) { e.preventDefault(); addFiles(files); } }}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => { const files = droppedFiles(e.dataTransfer, toast); if (files.length) { e.preventDefault(); e.stopPropagation(); addFiles(files); } }}
+      />
       <div className="qc-foot">
+        {sendMode && <span className="qc-note">{send.files > 0 ? `올린 파일 ${send.files}개와 함께 보내요.` : '올린 파일 없이 보내요.'}</span>}
         <span className="sp" />
-        {(text || imgs.length > 0 || at.files.length > 0 || marks.length > 0) && <button type="button" className="btn ghost sm" onClick={reset}>비우기</button>}
-        <button type="button" className="btn primary sm" disabled={busy} onClick={submit}>{busy ? '보내는 중…' : doneMode ? (marks.length ? `완료 보고 보내기 · 표시 ${marks.length}곳` : '완료 보고 보내기') : marks.length ? `${catLabel(cat)} 보내기 · 표시 ${marks.length}곳` : `${catLabel(cat)} 보내기`}</button>
+        {onCancel && <button type="button" className="btn ghost sm" onClick={() => { reset(); onCancel(); }}>닫기</button>}
+        {!onCancel && filled && <button type="button" className="btn ghost sm" onClick={reset}>비우기</button>}
+        <button type="button" className="btn primary sm" disabled={busy} onClick={submit}>
+          {busy ? '보내는 중…' : sendMode ? `${send.label}${marks.length ? ` · 표시 ${marks.length}곳` : ''}` : `수정 요청 보내기${marks.length ? ` · 표시 ${marks.length}곳` : ''}`}
+        </button>
       </div>
-      {fileInput}
+      <input type="file" ref={fileRef} multiple hidden onChange={(e) => { addFiles([...e.target.files]); e.target.value = ''; }} />
       {editor}
-    </div>
-  );
-
-  return (
-    <div className={'qc' + (expanded ? ' on' : '')} ref={boxRef}>
-      <div className="qc-line">
-        <Avatar name={me.label} size={40} />
-        {textArea(cat === TALK ? '댓글을 입력해 주세요 (Ctrl+Enter 로 보내기)' : rev ? '어디를 어떻게 고치면 되는지 적어 주세요.\n캡처를 붙이면(Ctrl+V) 그 위에 위치도 표시할 수 있어요.' : cat === 'done' ? '예) 배너를 고쳐서 사이트에 올렸어요. 확인 부탁드려요.' : cat === 'sku' ? '예) YB-MAX-01 (블루), YB-MAX-02 (그레이)' : '내용을 적어 주세요.\n캡처는 Ctrl+V 로 붙여 넣을 수 있어요.', expanded ? 3 : 1)}
-      </div>
-      {expanded && (
-        <div className="qc-form">
-          <div className="qc-chips" role="group" aria-label="항목">
-            <span className="qc-k">항목</span>
-            <button type="button" aria-pressed={cat === TALK} onClick={() => setCat(TALK)}>댓글</button>
-            {quick.map((k) => (
-              <button key={k} type="button" aria-pressed={cat === k} className={isRevCat(k) ? 'rev' : ''} onClick={() => open(k)}>{catLabel(k)}</button>
-            ))}
-            {more.length > 0 && (
-              <select aria-label="다른 항목" value={more.includes(cat) ? cat : ''} onChange={(e) => e.target.value && open(e.target.value)}>
-                <option value="">다른 항목</option>
-                {more.map((k) => <option key={k} value={k}>{catLabel(k)}</option>)}
-              </select>
-            )}
-          </div>
-          {imgs.length > 0 && (
-            <div className="thumbs sm">
-              {imgs.map((x) => {
-                const n = x.id ? nOn('/api/files/' + x.id) : 0;
-                return (
-                  <div className="thumb" key={x.k}>
-                    <RefImg src={x.local || '/api/files/' + x.id} onZoom={onZoom} />
-                    {x.busy && <span className="busy">{busyText(x)}</span>}
-                    <button type="button" className="x" aria-label={x.busy ? '올리기 취소' : '캡처 빼기'} onClick={() => removeImg(x)}>✕</button>
-                    {x.id && <button type="button" className="mark-btn" onClick={() => setMarking({ src: '/api/files/' + x.id, name: '캡처' })}>{n ? `${n}곳 표시함` : '위치 표시'}</button>}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {fileRows}
-          {marksBox}
-          {rev && !marks.length && r.results?.round > 0 && <p className="hint qc-tip hint-long">‘수정 요청’ 탭에서 완성본을 누르면 고칠 곳을 바로 표시할 수 있어요.</p>}
-          {editor}
-          {fileInput}
-          {toLine}
-          <div className="qc-foot">
-            <button type="button" className="btn ghost sm" onClick={() => fileRef.current?.click()}><Icon name="clip" size={16} />캡처 · 파일 첨부</button>
-            <span className="sp" />
-            <button type="button" className="btn ghost sm" onClick={reset}>취소</button>
-            <button type="button" className="btn primary sm" disabled={busy} onClick={submit}>{busy ? '보내는 중…' : '보내기'}</button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
 
-/* ---------- 고치기 · 이전 내용 · 댓글 ---------- */
+/* ---------- 글 고치기 · 이전 내용 ---------- */
 function EditBox({ r, p, onDone, onCancel, toast }) {
   const [text, setText] = useState(p.text);
-  const [cat, setCat] = useState(p.cat || '');
   const [busy, setBusy] = useState(false);
   async function save() {
     if (!text.trim()) { toast('내용을 비울 수는 없어요.'); return; }
     setBusy(true);
     try {
-      await api(`/api/requests/${r.id}/posts/${p.id}`, { method: 'PATCH', body: { text: text.trim(), ...(p.depth ? {} : { cat }) } });
+      await api(`/api/requests/${r.id}/posts/${p.id}`, { method: 'PATCH', body: { text: text.trim() } });
       toast('고쳤어요. 이전 내용도 남아 있어요.');
       onDone();
     } catch (e) { toast(e?.message || '고치지 못했어요.'); setBusy(false); }
   }
   return (
     <div className="po-edit">
-      {!p.depth && (
-        <select aria-label="항목" value={cat} onChange={(e) => setCat(e.target.value)}>
-          {[TALK, ...catsFor(r.team)].map((k) => <option key={k} value={k}>{catLabel(k)}</option>)}
-        </select>
-      )}
       <textarea value={text} onChange={(e) => setText(e.target.value)} aria-label="고칠 내용" />
       <div className="po-acts">
         <button type="button" className="btn ghost sm" onClick={onCancel}>취소</button>
@@ -426,226 +288,90 @@ function Edited({ p }) {
       <button type="button" className="linkbtn dim" onClick={() => setOpen((v) => !v)}>{open ? '이전 내용 닫기' : '수정됨 · 이전 내용'}</button>
       {open && !!p.edits?.length && (
         <ol className="po-hist">
-          {[...p.edits].reverse().map((x, i) => <li key={i}><small>{`${fmtKst(x.at)}${x.cat ? ` · ${catLabel(x.cat)}` : ''}`}</small><div>{x.text}</div></li>)}
+          {[...p.edits].reverse().map((x, i) => <li key={i}><small>{fmtKst(x.at)}</small><div>{x.text}</div></li>)}
         </ol>
       )}
     </>
   );
 }
 
-function ReplyBox({ r, parent, onDone, onCancel, toast, placeholder }) {
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function send() {
-    if (!text.trim()) return;
-    setBusy(true);
-    try {
-      await api(`/api/requests/${r.id}/posts`, { method: 'POST', body: { parent, text: text.trim() } });
-      setText('');
-      onDone();
-    } catch (e) { toast(e?.message || '남기지 못했어요.'); }
-    finally { setBusy(false); }
-  }
-  return (
-    <div className="re-box">
-      <textarea value={text} placeholder={placeholder} aria-label={placeholder} onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }} />
-      <div className="po-acts">
-        {onCancel && <button type="button" className="btn ghost sm" onClick={onCancel}>취소</button>}
-        <button type="button" className="btn sm primary" disabled={busy || !text.trim()} onClick={send}>{busy ? '남기는 중…' : '남기기'}</button>
-      </div>
-    </div>
-  );
-}
+/* 표시를 단 이미지는 표시 보기에 나오니 썸네일로 또 보이지 않게 */
+const plainImgs = (p) => (p.images || []).filter((id) => !(p.marks || []).some((m) => m.src === '/api/files/' + id));
 
-function Comment({ r, c, reload, toast }) {
+/* ---------- 수정 요청 하나 — 반영 전 / N차 시안에 반영 / 확정 ----------
+   반영 전이면 쓴 사람이 고치고 지울 수 있음. 담당 팀은 표시마다 '반영 ✓'(고치면서 체크용) */
+export function RevItem({ r, p, me, reload, toast, onZoom, nested }) {
   const [mode, setMode] = useState('');
-  if (c.deleted) return (
-    <li className={'cm gone' + (c.depth >= 2 ? ' d2' : '')}>
-      <div className="cm-text">삭제된 댓글이에요.</div>
-      {!!c.replies?.length && <ol className="cm-list">{c.replies.map((x) => <Comment key={x.id} r={r} c={x} reload={reload} toast={toast} />)}</ol>}
-    </li>
-  );
+  const tag = revTag(p, r);
+  const waiting = revWaiting(p.rs);
+  const canDel = p.mine && (p.rs || 'open') === 'open';
   async function del() {
-    if (!window.confirm(c.replies?.length ? '이 댓글을 지울까요?\n달린 답글은 남고, 이 자리에 ‘삭제된 댓글’로 보여요.' : '이 댓글을 지울까요?')) return;
-    try { await api(`/api/requests/${r.id}/posts/${c.id}`, { method: 'DELETE' }); toast('지웠어요.'); await reload(); }
-    catch (e) { toast(e?.message || '지우지 못했어요.'); }
-  }
-  return (
-    <li className={'cm' + (c.depth >= 2 ? ' d2' : '')}>
-      <div className="cm-head">
-        <Avatar name={c.byName} size={26} />
-        <b>{c.byName}</b>{c.staff && <span className="cm-staff">{staffTxt(c.staff)}</span>}
-        <span className="cm-at">{fmtKst(c.at)}</span>
-        {mode !== 'edit' && <button type="button" className="linkbtn" onClick={() => setMode(mode === 'reply' ? '' : 'reply')}>답글</button>}
-        {c.mine && mode !== 'edit' && <button type="button" className="linkbtn dim" onClick={() => setMode('edit')}>수정</button>}
-        {c.mine && mode !== 'edit' && <button type="button" className="linkbtn dim del" onClick={del}>삭제</button>}
-      </div>
-      {mode === 'edit'
-        ? <EditBox r={r} p={c} toast={toast} onCancel={() => setMode('')} onDone={() => { setMode(''); reload(); }} />
-        : <div className="cm-text">{c.text} <Edited p={c} /></div>}
-      {mode === 'reply' && <ReplyBox r={r} parent={c.id} toast={toast} placeholder={`${c.byName}에게 답글 (Ctrl+Enter)`} onCancel={() => setMode('')} onDone={() => { setMode(''); reload(); }} />}
-      {!!c.replies?.length && <ol className="cm-list">{c.replies.map((x) => <Comment key={x.id} r={r} c={x} reload={reload} toast={toast} />)}</ol>}
-    </li>
-  );
-}
-
-function Post({ r, p, me, reload, toast, onZoom, nested }) {
-  const [mode, setMode] = useState('');
-  const [showRe, setShowRe] = useState(false);
-  const nRe = (p.replies || []).reduce((a, x) => a + (x.deleted ? 0 : 1) + (x.replies || []).filter((y) => !y.deleted).length, 0);
-  const canDel = p.mine && (!p.rev || (p.rs || 'open') === 'open');
-  const plainImgs = (p.images || []).filter((id) => !(p.marks || []).some((m) => m.src === '/api/files/' + id));
-  async function del() {
-    const tail = nRe ? `\n달린 답글 ${nRe}개도 같이 지워져요.` : '';
-    if (!window.confirm((p.rev ? `${p.n}번째 ${catLabel(p.cat)}을 지울까요? 담당 팀 알림함에서도 빠져요.` : '이 글을 지울까요?') + tail)) return;
+    if (!window.confirm(`${p.n ? `${p.n}번째 ` : ''}수정 요청을 지울까요? 담당 팀 알림함에서도 빠져요.`)) return;
     try { await api(`/api/requests/${r.id}/posts/${p.id}`, { method: 'DELETE' }); toast('지웠어요.'); await reload(); }
     catch (e) { toast(e?.message || '지우지 못했어요.'); }
   }
+  const toggle = me?.isAdmin && waiting
+    ? async (i, done) => { try { await api(`/api/requests/${r.id}/posts/${p.id}/marks`, { method: 'PATCH', body: { i, done } }); await reload(); } catch (e) { toast(e?.message || '표시하지 못했어요.'); } }
+    : null;
+  const pi = plainImgs(p);
   return (
-    <li className={'po' + (p.rev ? ' rev' : '') + (p.cat === TALK ? ' talk' : '') + (nested ? ' nested' : '')}>
-      {nested && <div className="po-follow">↳ 다시 수정 요청</div>}
+    <li className={'po rev rvi rvi-' + tag.k + (nested ? ' nested' : '')}>
       <div className="po-head">
-        <Avatar name={p.byName} size={42} />
+        <Avatar name={p.byName} size={34} />
         <b>{p.byName}</b>{p.staff && <span className="cm-staff">{staffTxt(p.staff)}</span>}
         <span className="po-at">{fmtKst(p.at)}</span>
-        {p.cat !== TALK && <span className={'po-cat' + (p.rev ? ' rev' : '')}>{catLabel(p.cat)}{p.n ? ` · ${p.n}번째` : ''}</span>}
-        {p.mine && mode !== 'edit' && <button type="button" className="linkbtn dim" onClick={() => setMode('edit')}>수정</button>}
+        <span className="po-cat rev">{`${nested ? '다시 ' : ''}${catLabel(p.cat)}${p.n ? ` · ${p.n}번째` : ''}`}</span>
+        <span className={'rvi-tag ' + tag.k}>{tag.k === 'ok' || tag.k === 'done' ? <Icon name="check" size={13} /> : null}{tag.label}</span>
+        {p.mine && waiting && mode !== 'edit' && <button type="button" className="linkbtn dim" onClick={() => setMode('edit')}>수정</button>}
         {canDel && mode !== 'edit' && <button type="button" className="linkbtn dim del" onClick={del}>삭제</button>}
       </div>
       {mode === 'edit'
         ? <EditBox r={r} p={p} toast={toast} onCancel={() => setMode('')} onDone={() => { setMode(''); reload(); }} />
         : <div className="po-text">{p.text}</div>}
-      {/* 표시를 단 이미지는 아래 표시 보기에 나오니 썸네일로 또 보이지 않게 (요청서 '요청 내용'과 같은 방식) */}
-      {plainImgs.length > 0 && <div className="thumbs sm">{plainImgs.map((id) => <div className="thumb" key={id}><RefImg src={'/api/files/' + id} onZoom={onZoom} /></div>)}</div>}
+      {pi.length > 0 && <div className="thumbs sm">{pi.map((id) => <div className="thumb" key={id}><RefImg src={'/api/files/' + id} onZoom={onZoom} /></div>)}</div>}
       <FileList files={p.files} toast={toast} />
-      <MarksBlock marks={p.marks} onZoom={onZoom} onToggle={me?.isAdmin ? async (i, done) => { try { await api(`/api/requests/${r.id}/posts/${p.id}/marks`, { method: 'PATCH', body: { i, done } }); await reload(); } catch (e) { toast(e?.message || '표시하지 못했어요.'); } } : null} />
-      {p.rev && <RevFlow r={r} p={p} me={me} reload={reload} toast={toast} />}
-      <div className="po-foot2">
-        <ReadMark recv={p.recv} />
-        <button type="button" className="linkbtn" onClick={() => setShowRe((v) => !v)}>{nRe ? `답글 ${nRe}` : '답글'}</button>
-        <Edited p={p} />
-      </div>
-      {showRe && (
-        <div className="po-re">
-          {!!p.replies?.length && <ol className="cm-list">{p.replies.map((c) => <Comment key={c.id} r={r} c={c} reload={reload} toast={toast} />)}</ol>}
-          <ReplyBox r={r} parent={p.id} toast={toast} placeholder={`${p.byName}에게 답글 (Ctrl+Enter)`} onDone={reload} />
-        </div>
-      )}
-      {!!p.followUps?.length && <ol className="po-follows">{p.followUps.map((f) => <Post key={f.id} r={r} p={f} me={me} reload={reload} toast={toast} onZoom={onZoom} nested />)}</ol>}
+      <MarksBlock marks={p.marks} onZoom={onZoom} onToggle={toggle} />
+      <div className="po-foot2"><ReadMark recv={p.recv} /><Edited p={p} /></div>
     </li>
   );
 }
 
-/* ---------- 수정 요청 하나의 단계 (12-02): 요청됨 → 확인함 → 수정 중 → 반영 완료 → 확인 완료 / 다시 수정 요청 ---------- */
-function RevFlow({ r, p, me, reload, toast }) {
-  const [busy, setBusy] = useState('');
-  const [again, setAgain] = useState(false);
-  const [text, setText] = useState('');
-  const [round, setRound] = useState(r.results?.round || 1);
-  const cur = p.rs || 'open';
-  const at = revIndex(cur);
-  async function go(to) {
-    setBusy(to);
-    try {
-      await api(`/api/requests/${r.id}/posts/${p.id}/state`, { method: 'POST', body: { to, ...(to === 'done' ? { round } : {}) } });
-      toast(`${p.n}번째 수정 요청 → ${revLabel(to)}${to === 'done' ? ` (${round}차본)` : ''}. 알림이 갔어요.`);
-      await reload();
-    } catch (e) { toast(e?.message || '바꾸지 못했어요.'); }
-    finally { setBusy(''); }
-  }
-  async function sendAgain() {
-    if (!text.trim()) { toast('무엇을 다시 고치면 되는지 적어 주세요.'); return; }
-    setBusy('again');
-    try {
-      await api(`/api/requests/${r.id}/posts`, { method: 'POST', body: { cat: p.cat || 'fix', text: text.trim(), follows: p.id } });
-      setText(''); setAgain(false);
-      toast('다시 수정 요청을 남겼어요. 담당 팀에 알림이 갔어요.');
-      await reload();
-    } catch (e) { toast(e?.message || '남기지 못했어요.'); }
-    finally { setBusy(''); }
-  }
-  const staff = me.isAdmin;
-  const owner = r.mine;
-  const rounds = Math.max(1, r.results?.round || 1);
+/* ---------- 담당 팀이 보낼 때 남긴 글 (12-09 send) · 예전 '완료 보고' ---------- */
+export function SendNote({ r, p, me, reload, toast, onZoom, noThumbs, big }) {
+  const [mode, setMode] = useState('');
+  const pi = noThumbs ? [] : plainImgs(p);
+  const srcs = pi.map((id) => '/api/files/' + id);
+  // big = '시안' 탭 차수 카드 — 보낸 이미지를 파일 시안과 같은 크기로 먼저, 글은 그 아래 (12-10 사용자 "텍스트가 있어도 이미지가 지금보다 크게 · 이미지 아래 글자")
+  const imgs = pi.length > 0 && (big
+    ? <div className="dl-shots"><div className="thumbs">{pi.map((id, k) => <div className="thumb" key={id}><RefImg src={srcs[k]} onZoom={(src) => onZoom?.(src, srcs)} /></div>)}</div></div>
+    : <div className="thumbs sm">{pi.map((id) => <div className="thumb" key={id}><RefImg src={'/api/files/' + id} onZoom={onZoom} /></div>)}</div>);
   return (
-    <div className={'rv' + (cur === 'again' ? ' again' : '')}>
-      <ol className="rv-steps" aria-label="수정 요청 단계">
-        {REV_STATES.map((x, i) => <li key={x.k} className={i < at || cur === 'ok' ? 'done' : i === at && cur !== 'again' ? 'now' : ''}><span className="rv-dot" />{x.label}{x.k === 'done' && p.rsRound ? ` (${p.rsRound}차본)` : ''}</li>)}
-      </ol>
-      {cur === 'again' && <p className="rv-again">다시 수정 요청을 했어요. 아래 글에서 이어져요.</p>}
-      {!!p.stateLog?.length && (
-        <ul className="rv-log">
-          {p.stateLog.map((x, i) => <li key={i}><b>{revLabel(x.to)}{x.round ? ` · ${x.round}차본` : ''}</b><span>{`${x.byName} · ${fmtKst(x.at)}`}</span></li>)}
-        </ul>
-      )}
-      {cur !== 'again' && cur !== 'ok' && (
-        <div className="rv-acts">
-          {staff && cur === 'open' && <button type="button" className="btn sm" disabled={!!busy} onClick={() => go('seen')}>확인했어요</button>}
-          {staff && (cur === 'open' || cur === 'seen') && <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => go('doing')}>수정 시작</button>}
-          {staff && (cur === 'doing' || cur === 'seen' || cur === 'open') && (
-            <span className="rv-done">
-              <select value={round} aria-label="반영한 완성본 차수" onChange={(e) => setRound(Number(e.target.value))}>
-                {Array.from({ length: rounds + 1 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{`${n}차본에`}</option>)}
-              </select>
-              <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => go('done')}>반영 완료</button>
-            </span>
-          )}
-          {cur === 'done' && owner && (
-            <>
-              <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => go('ok')}>확인 완료</button>
-              <button type="button" className="btn sm rv-again-btn" disabled={!!busy} onClick={() => setAgain((v) => !v)}>다시 수정 요청</button>
-            </>
-          )}
-          {cur === 'done' && !owner && <span className="hint">{`${r.name}의 확인을 기다리는 중`}</span>}
-          {(cur === 'open' || cur === 'seen' || cur === 'doing') && !staff && <span className="hint">{cur === 'doing' ? '담당 팀이 수정 중이에요' : cur === 'seen' ? '담당 팀이 확인했어요' : '담당 팀 확인을 기다리는 중'}</span>}
-        </div>
-      )}
-      {again && (
-        <div className="re-box rv-again-box">
-          <textarea value={text} placeholder="무엇을 다시 고치면 되는지 적어 주세요." aria-label="다시 수정 요청" onChange={(e) => setText(e.target.value)} />
-          <div className="po-acts">
-            <button type="button" className="btn ghost sm" onClick={() => setAgain(false)}>취소</button>
-            <button type="button" className="btn primary sm" disabled={busy === 'again'} onClick={sendAgain}>{busy === 'again' ? '보내는 중…' : '다시 수정 요청 보내기'}</button>
-          </div>
-        </div>
-      )}
+    <div className={'dl-note' + (big ? ' big' : '')}>
+      <div className="po-head">
+        <Avatar name={p.byName} size={30} />
+        <b>{p.byName}</b>{p.staff && <span className="cm-staff">{staffTxt(p.staff)}</span>}
+        <span className="po-at">{fmtKst(p.at)}</span>
+        <span className="po-cat">{p.send ? '보냄' : '완료 보고'}</span>
+        {p.revs > 0 && <span className="dl-fixed">{`수정 요청 ${p.revs}건 반영`}</span>}
+        {p.mine && me?.isAdmin && mode !== 'edit' && <button type="button" className="linkbtn dim" onClick={() => setMode('edit')}>수정</button>}
+      </div>
+      {big && imgs}
+      {mode === 'edit'
+        ? <EditBox r={r} p={p} toast={toast} onCancel={() => setMode('')} onDone={() => { setMode(''); reload(); }} />
+        : <div className="po-text">{p.text}</div>}
+      {!big && imgs}
+      <FileList files={p.files} toast={toast} />
+      <MarksBlock marks={p.marks} onZoom={onZoom} />
+      <div className="po-foot2"><ReadMark recv={p.recv} /><Edited p={p} /></div>
     </div>
   );
 }
 
-/* ---------- 탭: 전달 사항 (완성본 받기 + 요청하기 + 주고받은 글) ---------- */
-/* only: 'rev' = 수정 요청 탭 (수정·보완 요청만, 최근 것부터, 쓰는 칸은 위) / 'talk' = 댓글 탭 (그 밖의 글, 오래된 것부터, 쓰는 칸은 아래) */
-export function Talk({ r, s, me, roster, toast, onZoom, onChanged, act, ask, withResults = true, only }) {
-  const { data, load } = act;
-  const reload = async () => { await load(); onChanged?.(); };
-  const all = data?.posts || [];
-  const posts = only === 'rev' ? all.filter((p) => p.rev).reverse() : only === 'done' ? all.filter((p) => p.cat === 'done').reverse() : only === 'talk' ? all.filter((p) => !p.rev && p.cat !== 'done') : all;
-  const sum = data?.summary;
-  const empty = only === 'done' ? (me.isAdmin ? '' : '아직 완료 보고가 없어요.') : only === 'rev' ? '아직 수정 요청이 없어요.' : only === 'talk' ? '아직 댓글이 없어요.\n궁금한 점이나 보낼 자료를 아래에 남겨 주세요.' : '아직 댓글이 없어요.\n아래에 남겨 주세요.';
-  // 쓰는 칸 자리: 담당 팀의 '수정 요청' 탭은 받은 요청부터 보이게 아래에, 요청자는 위에
-  const listFirst = only === 'rev' && me.isAdmin && !r.mine && posts.length > 0;
-  const top = only === 'done' || (only === 'rev' && !listFirst);
-  const composer = <Composer key={r.id + (only || '')} r={r} s={s} me={me} roster={roster} toast={toast} onZoom={onZoom} onPosted={reload} ask={ask} mode={only} />;
-  return (
-    <>
-      {withResults && s !== 'withdrawn' && <ResultsPanel r={r} s={s} me={me} toast={toast} onZoom={onZoom} onChanged={onChanged} />}
-      <div className="dsec talk">
-        {top && composer}
-        {only !== 'talk' && sum?.revTotal > 0 && <p className="po-sum">{`수정 · 보완 요청 ${sum.revTotal}번 · ${Object.entries(sum.revBy).map(([n, c]) => `${n} ${c}`).join(' · ')}`}</p>}
-        {data && !posts.length && empty && <p className="hint talk-empty">{empty}</p>}
-        {posts.length > 0 && <ol className="po-list">{posts.map((p) => <Post key={p.id} r={r} p={p} me={me} reload={reload} toast={toast} onZoom={onZoom} />)}</ol>}
-        {!top && composer}
-      </div>
-    </>
-  );
-}
-
-/* ---------- 탭: 진행 이력 (큰 일만) ---------- */
+/* ---------- 진행 기록 (큰 일만) ---------- */
 export function HistoryTab({ r, act, me, toast }) {
   const { data, err } = act;
   async function hide(e) {
-    if (!window.confirm('이 기록을 지울까요?\n기록만 지워지고, 지금 상태와 진행률은 그대로예요.')) return;
+    if (!window.confirm('이 기록을 지울까요?\n기록만 지워지고, 지금 상태는 그대로예요.')) return;
     try { await api(`/api/requests/${r.id}/events/${e.id}`, { method: 'DELETE' }); toast?.('기록을 지웠어요.'); await act.load(); }
     catch (x) { toast?.(x?.message || '지우지 못했어요.'); }
   }

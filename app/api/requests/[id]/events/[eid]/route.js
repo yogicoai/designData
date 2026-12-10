@@ -14,7 +14,7 @@ export const DELETE = handle(async (req, { params }) => {
   if (!e) return fail('not_found', '기록을 찾을 수 없어요. 이미 지워졌을 수 있어요.', 404);
   if (e.by !== session.uid) return fail('forbidden', '내가 남긴 기록만 지울 수 있어요.', 403);
   if (!canHideEvent(e, session.uid)) {
-    const msg = e.type === 'post' || e.type === 'comment' ? '글 기록은 그 글을 지우면 같이 지워져요.' : '접수 · 요청서 수정 · 철회 · 완성본 · 최종 확인처럼 요청서 자체의 기록은 지울 수 없어요.';
+    const msg = e.type === 'post' || e.type === 'comment' ? '글 기록은 그 글을 지우면 같이 지워져요.' : '접수 · 요청서 수정 · 철회 · 보낸 시안 · 확정처럼 요청서 자체의 기록은 지울 수 없어요.';
     return fail('forbidden', msg, 403);
   }
   const now = nowIso();

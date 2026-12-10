@@ -4,7 +4,6 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { sanitizeHtml } from '@/lib/client/sanitize';
 import { uploadFile } from '@/lib/client/api';
-import { PLAN_TPL } from '@/lib/shared/constants';
 
 const FS = [['1', '매우 작게'], ['2', '작게'], ['3', '보통'], ['4', '크게'], ['5', '매우 크게']];
 const escHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -314,7 +313,7 @@ export default function RichEditor({ ref, onChange, toast, onZoom, placeholder }
     setPlain(text) { ED().innerHTML = String(text || '').split('\n').map((l) => `<p>${l ? escHtml(l) : '<br>'}</p>`).join(''); syncEmpty(); },
     clear() { ED().innerHTML = ''; syncEmpty(); setLinkOpen(false); },
     busy: () => busy.current > 0,
-    appendTemplate(tpl = PLAN_TPL) {
+    appendTemplate(tpl) {
       const ed = ED();
       ed.innerHTML = ed.textContent.trim() || ed.querySelector('img') ? ed.innerHTML + tpl : tpl;
       edChanged();

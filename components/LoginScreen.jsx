@@ -1,6 +1,6 @@
 'use client';
 /* 로그인 · 첫 비밀번호 정하기 (2026-12-01)
-   첫 화면 소개는 중립적으로(사용자 12-01: '말이 아니라 프로젝트로' 는 싸우자는 것 같음) — 요청부터 완성본까지 한곳에서 */
+   첫 화면 소개는 중립적으로(사용자 12-01: '말이 아니라 프로젝트로' 는 싸우자는 것 같음) — 요청부터 확정까지 한곳에서 */
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/client/api';
 
@@ -8,7 +8,7 @@ const STEPS = [
   ['요청', '필요한 작업을 남기고'],
   ['담당', '맡은 사람과 일정을 보고'],
   ['진행', '상태와 수정 사항을 주고받고'],
-  ['완성본', '결과물을 한 번에 받아요'],
+  ['확정', '시안을 보고 확정하면 끝나요'],
 ];
 
 function Brand() {
@@ -99,7 +99,7 @@ export default function LoginScreen({ mode, me, onLoggedIn, onChanged, onLogout 
           </>
         ) : (
           <>
-            <h2>요청부터 완성본까지, 한곳에서</h2>
+            <h2>요청부터 확정까지, 한곳에서</h2>
             <p className="lg-sub">{'디자인 · VMD · 개발 요청을 여기서 주고받아요.\n누가 맡았는지, 어디까지 왔는지 언제든 볼 수 있어요.'}</p>
             <ol className="lg-flow" aria-label="요청이 흘러가는 순서">
               {STEPS.map(([k, v], i) => <li key={k}><span className="n mono">{i + 1}</span><b>{k}</b><small>{v}</small></li>)}

@@ -34,6 +34,7 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
   const [text, setText] = useState(orig?.plan || saved.current?.text || '');
   const [title, setTitle] = useState(init?.title || '');
   const [live, setLive] = useState(init?.live || '');
+  const [byStaff, setByStaff] = useState(() => !init?.live && init?.liveBy === 'staff'); // '작업자 지정'(12-10) — 완료 날짜를 담당자에게 맡김
   const [extra, setExtra] = useState({ where: init?.where || '', now: init?.now || '', change: init?.change || '' });
   const at = useAttach({
     role: 'ref', toast, imgWord: '캡처', init: attachOf(init),
@@ -52,12 +53,12 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
   const showSplit = !!(extra.where || extra.now || extra.change || ai);
 
   /* 쓰던 내용 임시 저장 + 고르는 화면에 '이어서 쓰기' 알림 */
-  const dirty = !!(teams.length || text.trim() || title.trim() || live || extra.where || extra.now || extra.change || imgs.length || at.files.length);
+  const dirty = !!(teams.length || text.trim() || title.trim() || live || byStaff || extra.where || extra.now || extra.change || imgs.length || at.files.length);
   useEffect(() => {
     if (editing) return;
     if (!dirty) store.del(QUICK_KEY);
-    else store.set(QUICK_KEY, { teams, text, title, live, ...extra, marks, refImages: imgs.map((x) => x.id).filter(Boolean), refFiles: at.files.filter((x) => x.id).map(({ id, name, size }) => ({ id, name, size })) });
-  }, [editing, dirty, teams, text, title, live, extra, marks, imgs, at.files]);
+    else store.set(QUICK_KEY, { teams, text, title, live, liveBy: byStaff ? 'staff' : '', ...extra, marks, refImages: imgs.map((x) => x.id).filter(Boolean), refFiles: at.files.filter((x) => x.id).map(({ id, name, size }) => ({ id, name, size })) });
+  }, [editing, dirty, teams, text, title, live, byStaff, extra, marks, imgs, at.files]);
   useEffect(() => { if (!editing) onHas?.(dirty); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [dirty, editing]);
 
   useEffect(() => { if (active) setMsg(''); }, [active]);
@@ -83,7 +84,7 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
       const { draft } = await api('/api/ai/quick', { method: 'POST', body: { text: text.trim(), team, due: live } });
       if (draft.team && !teams.length) setTeams([draft.team]);
       if (draft.title) setTitle(draft.title);
-      if (draft.due && !live) setLive(draft.due);
+      if (draft.due && !live && !byStaff) setLive(draft.due);
       setExtra({ where: draft.where, now: draft.now, change: draft.change });
       setAi({ questions: draft.questions, isProject: draft.isProject, projectReason: draft.projectReason });
       toast('AI 가 정리했어요. 맞는지 보고 고칠 곳만 고쳐 주세요.');
@@ -93,7 +94,7 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
   }
 
   function empty() {
-    setTeams([]); setText(''); setTitle(''); setLive(''); setExtra({ where: '', now: '', change: '' }); at.clear(); setMarks([]); setAi(null); setErr({}); setMsg('');
+    setTeams([]); setText(''); setTitle(''); setLive(''); setByStaff(false); setExtra({ where: '', now: '', change: '' }); at.clear(); setMarks([]); setAi(null); setErr({}); setMsg('');
   }
   function reset() {
     if (!window.confirm('쓰던 내용을 모두 지울까요?')) return;
@@ -107,8 +108,8 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
     if (!team) bad.team = '요청 부서를 골라 주세요.';
     if (!title.trim()) bad.title = '제목을 적어 주세요.';
     if (!text.trim()) bad.text = '요청 내용을 적어 주세요.';
-    if (!live) bad.live = '완료 요청 날짜를 골라 주세요.';
-    else if ((!orig || live !== orig.live) && live < today) bad.live = '오늘 이후 날짜로 골라 주세요.';
+    if (!live && !byStaff) bad.live = '완료 요청 날짜를 골라 주세요.';
+    else if (live && (!orig || live !== orig.live) && live < today) bad.live = '오늘 이후 날짜로 골라 주세요.';
     if (Object.keys(bad).length) {
       setErr(bad);
       setTimeout(() => { const el = document.getElementById(bad.team ? 'q-teams' : bad.title ? 'q-title' : bad.text ? 'q-text' : 'q-live'); el?.scrollIntoView({ block: 'center' }); el?.focus(); }, 0);
@@ -116,7 +117,7 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
     }
     if (at.busy) { toast('파일을 올리는 중이에요. 다 올라가면 다시 눌러 주세요.'); return; }
     const [dept, name] = who.split('|');
-    const body = { kind: 'quick', team, teams, dept, name, title: title.trim(), text: text.trim(), live, ...extra, refImages: imgs.map((x) => x.id).filter(Boolean), refFiles: at.files.filter((x) => x.id).map(({ id, name }) => ({ id, name })) };
+    const body = { kind: 'quick', team, teams, dept, name, title: title.trim(), text: text.trim(), live: byStaff ? '' : live, liveBy: byStaff ? 'staff' : '', ...extra, refImages: imgs.map((x) => x.id).filter(Boolean), refFiles: at.files.filter((x) => x.id).map(({ id, name }) => ({ id, name })) };
     const srcs = new Set(body.refImages.map((id) => '/api/files/' + id));
     body.marks = marks.filter((m) => srcs.has(m.src));
     setBusy(true);
@@ -236,12 +237,14 @@ export default function QuickForm({ active, me, roster, editing, onBack, onHas, 
         <div className="q-row">
           <div className={'f' + (err.live ? ' invalid' : '')}>
             <label htmlFor="q-live">완료 요청 날짜<span className="req">*</span></label>
-            <input id="q-live" type="date" value={live} min={today} onChange={(e) => { setLive(e.target.value); if (err.live) setErr({}); }} />
+            <input id="q-live" type="date" value={live} min={today} onChange={(e) => { setLive(e.target.value); if (e.target.value) setByStaff(false); if (err.live) setErr({}); }} />
             <div className="q-days">
               {quickDays(today).map(([l, v]) => (
-                <button key={l} type="button" aria-pressed={live === v} onClick={() => { setLive(v); if (err.live) setErr({}); }}>{l}</button>
+                <button key={l} type="button" aria-pressed={!byStaff && live === v} onClick={() => { setLive(v); setByStaff(false); if (err.live) setErr({}); }}>{l}</button>
               ))}
+              <button type="button" className="q-by" aria-pressed={byStaff} onClick={() => { setByStaff((v) => !v); setLive(''); if (err.live) setErr({}); }}>작업자 지정</button>
             </div>
+            {byStaff && <span className="q-by-note">{'담당자가 일정을 보고 완료 날짜를 정해요.\n정해지면 알림이 가요.'}</span>}
             {err.live && <span className="err">{err.live}</span>}
           </div>
         </div>

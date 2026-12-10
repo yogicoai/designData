@@ -41,7 +41,7 @@ function Sent({ r, me, toast, onAgain, onOpen }) {
       <span className="done-ic"><Icon name="check" size={34} /></span>
       <b>요청을 보냈어요</b>
       <div className="no">{r.no}</div>
-      <p className="hint-long">{`${teamsOf(r).join(' · ')} 담당에게 알림이 갔어요.\n담당이 확인하면 ‘예정’으로 바뀌고 알림이 와요.`}</p>
+      <p className="hint-long">{`${teamsOf(r).join(' · ')} 담당에게 알림이 갔어요.\n담당이 작업을 시작하면 ‘진행’으로 바뀌고 알림이 와요.`}</p>
       <div className="done-acts">
         <button type="button" className="btn" onClick={() => copyText(shareText(r, {}, requestUrl(r.id, me.site || location.origin)), toast, 'Flow 에 올릴 글을 복사했어요. 요청 링크도 들어 있어요.')}>Flow 에 올릴 글 복사</button>
         <button type="button" className="btn" onClick={onAgain}>하나 더 요청하기</button>

@@ -1,14 +1,14 @@
 'use client';
 /* 요청서 내용 — 상세 팝업의 [요청서] 탭 (2026-12-04 Drawer 에서 나눔 · 담당 팀은 이 탭이 첫 화면)
-   요청 때 적은 그대로: 기본 → 목표 · 조건 → 기획안(할 일) → 산출물 → 이미지 · 첨부 */
+   요청 때 적은 그대로: 기본 → 목표 · 조건 → 기획안(고정 칸 + 그 밖의 내용 / 간단 요청은 할 일) → 산출물 → 이미지 · 첨부 */
 import { useEffect, useRef } from 'react';
-import { RefImg } from './ui';
+import { RefImg, Tag } from './ui';
 import { MarksBlock } from './MarkEditor';
 import { FileList } from './Attach';
 import { sanitizeHtml } from '@/lib/client/sanitize';
-import { formOf, aimLabel } from '@/lib/shared/forms';
+import { formOf, aimLabel, copyRows, stampText } from '@/lib/shared/forms';
 import { fmt } from '@/lib/shared/dates';
-import { chList } from '@/lib/shared/model';
+import { chList, LIVE_BY_STAFF } from '@/lib/shared/model';
 import { teamsOf } from '@/lib/shared/constants';
 import { shopNo } from '@/lib/shared/shop';
 
@@ -33,12 +33,13 @@ function HeroItem({ p, i, n }) {
   );
 }
 
+/* 한 줄 = [이름, 값, 주소를 링크로, 등록 시각 글, 줄 클래스(빨간 촉박 표시 등)] */
 function KV({ pairs }) {
   const rows = pairs.filter((p) => p[1] && (!Array.isArray(p[1]) || p[1].length));
   if (!rows.length) return null;
   return (
     <dl className="kv">
-      {rows.map(([k, v, link]) => [<dt key={k + 't'}>{k}</dt>, <dd key={k + 'd'}>{link ? linkify(v) : v}</dd>])}
+      {rows.map(([k, v, link, at, cls]) => [<dt key={k + 't'} className={cls || undefined}>{k}</dt>, <dd key={k + 'd'} className={cls || undefined}>{link ? linkify(v) : v}{at && <small className="kv-at">{at}</small>}</dd>])}
     </dl>
   );
 }
@@ -66,31 +67,49 @@ export default function RequestBody({ r, toast, onZoom }) {
   // 위치 표시가 있는 이미지는 표시와 함께 크게 보이므로 작은 그림에서는 뺌
   const plainImgs = (r.refImages || []).filter((id) => !(r.marks || []).some((m) => m.src === '/api/files/' + id));
   const tl = teamsOf(r);
-  const plan = (r.planHtml || r.plan) ? <div className="fp-sec" key="plan"><h4>{quick ? '할 일' : cfg.plan.label}</h4><PlanDoc r={r} onZoom={onZoom} /></div> : null;
-  const aim = [r.place, r.goal, r.target, r.copy, r.urgent, r.meet, r.files].some(Boolean) ? (
+  // 기획안 내용 = 고정 칸(copy 글을 칸으로 나눠 한 줄씩, 12-09) + 그 밖의 내용(자유 글). 예전 자유 글 copy 는 '문구 · 카피' 한 줄
+  // 주소는 눌러서 열리게(이벤트페이지 노출상품 URL 등 — 12-09) · 쿠폰 번호 · 노출상품 URL 은 값 아래에 '12/23 15:20 등록'(copyAt)
+  const cpRows = quick ? [] : copyRows(cfg.copy, r.copy).map(([label, v, k]) => [label, v, true, stampText(r.copyAt?.[k])]);
+  // 기획안 · 원본 자료(12-09 — 디자인 · VMD): 링크(files) + 첨부 파일(refFiles)을 기획안 칸 바로 아래 한 줄로. 개발 · 간단 요청은 예전 자리
+  const src = !quick && cfg.copy && cfg.source;
+  const srcRow = src && (r.files || r.refFiles?.length) ? [[src.label, <>
+    {r.files && <div>{linkify(r.files)}</div>}
+    {!!r.refFiles?.length && <FileList files={r.refFiles} toast={toast} />}
+  </>]] : [];
+  const hasDoc = !!(r.planHtml || r.plan);
+  const plan = (hasDoc || cpRows.length || srcRow.length) ? (
+    <div className="fp-sec" key="plan"><h4>{quick ? '할 일' : cfg.plan.label}</h4>
+      <KV pairs={[...cpRows, ...srcRow]} />
+      {hasDoc && (cpRows.length > 0 || srcRow.length > 0) && <p className="fp-cap">{cfg.plan.more || '그 밖의 내용'}</p>}
+      {hasDoc && <PlanDoc r={r} onZoom={onZoom} />}
+    </div>
+  ) : null;
+  const aim = [r.place, r.goal, r.target, r.meet, !src && r.files].some(Boolean) ? (
     <div className="fp-sec" key="aim">
       <KV pairs={[
         [cfg.place?.label || '설치 장소', r.place],
         [aimLabel(r.team, 'goal'), r.goal],
         [aimLabel(r.team, 'target'), r.target],
-        [cfg.copy?.label || '필수 문구', r.copy],
-        ['촉박 사유', r.urgent],
         ['미팅 희망', r.meet ? '시작하기 전에 미팅을 원해요' : ''],
-        ['자료 링크', r.files, true],
+        ['자료 링크', src ? '' : r.files, true],
       ]} />
     </div>
   ) : null;
+  // 촉박 접수(요청 때 · 고칠 때 '일정이 촉박한 이유'를 적은 요청) — 희망 일정과 그 사유를 빨갛게, 사유는 일정 바로 아래 (12-09)
+  const when = [r.draft ? `${cfg.draft.short} ${fmt(r.draft)}` : '', r.live ? `${cfg.live.short} ${fmt(r.live)}` : r.liveBy === 'staff' ? `완료 날짜 ${LIVE_BY_STAFF} (담당자가 정해요)` : ''].filter(Boolean).join(' · ');
+  const urg = !!r.urgent;
 
   return (
     <div className="fp-body">
       <div className="fp-sec first">
         <KV pairs={[
           ['요청일', fmt(r.requestDate)],
-          ['희망 일정', [r.draft ? `${cfg.draft.short} ${fmt(r.draft)}` : '', r.live ? `${cfg.live.short} ${fmt(r.live)}` : ''].filter(Boolean).join(' · ')],
+          ['희망 일정', when && urg ? <>{when}<Tag ic="clock" title="일정이 촉박한 요청이에요">촉박</Tag></> : when, false, '', urg ? 'kv-urg' : ''],
+          ['촉박 사유', r.urgent, false, '', 'kv-urg kv-why'],
           ['요청한 팀', tl.join(' + ')],
           ['유형', [r.type, quick ? '' : chList(r).join(', ')].filter(Boolean).join(' · ')],
-          // 대표 상품 (12-07 프로모션 · 이벤트) — 첫 줄 = 메인
-          [cfg.hero?.label || '대표 상품', r.products?.length ? (
+          // 예전 대표 상품 줄(12-07 ~ 12-09 기획전 · 첫 줄 = 메인)이 남은 요청만 — 지금은 기획안 '대표 상품' 칸
+          ['대표 상품', r.products?.length ? (
             <ol className="dheroes">
               {r.products.map((p, i) => <HeroItem key={i} p={p} i={i} n={r.products.length} />)}
             </ol>
@@ -108,17 +127,17 @@ export default function RequestBody({ r, toast, onZoom }) {
           </ul>
         </div>
       )}
-      {(!!r.refImages?.length || !!r.refFiles?.length || r.ref) && (
+      {(!!r.refImages?.length || (!src && !!r.refFiles?.length) || r.ref) && (
         <div className="fp-sec">
-          <h4>{[r.refImages?.length || r.ref ? (quick ? '캡처' : cfg.refs.short) : '', r.refFiles?.length ? `첨부 파일 ${r.refFiles.length}개` : ''].filter(Boolean).join(' · ')}</h4>
+          <h4>{[r.refImages?.length || r.ref ? (quick ? '캡처' : cfg.refs.short) : '', !src && r.refFiles?.length ? `첨부 파일 ${r.refFiles.length}개` : ''].filter(Boolean).join(' · ')}</h4>
           {!!r.marks?.length && <MarksBlock marks={r.marks} onZoom={onZoom} />}
           {plainImgs.length > 0 && (
             <div className="thumbs" style={{ marginTop: r.marks?.length ? 10 : 0, marginBottom: r.ref ? 12 : 0 }}>
               {plainImgs.map((id) => <div className="thumb" key={id}><RefImg src={'/api/files/' + id} onZoom={onZoom} /></div>)}
             </div>
           )}
-          <FileList files={r.refFiles} toast={toast} />
-          {r.ref && <div className="memo" style={{ marginTop: r.refFiles?.length ? 10 : 0 }}>{linkify(r.ref)}</div>}
+          {!src && <FileList files={r.refFiles} toast={toast} />}
+          {r.ref && <div className="memo" style={{ marginTop: !src && r.refFiles?.length ? 10 : 0 }}>{linkify(r.ref)}</div>}
         </div>
       )}
     </div>

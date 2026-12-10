@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Icon, Chip } from './ui';
 import { SCOPES, TEAMS, teamColor } from '@/lib/shared/constants';
 import { pad, fmt, monthKey, firstOfMonth } from '@/lib/shared/dates';
+import { LIVE_BY_STAFF } from '@/lib/shared/model';
 
 export default function ArchiveView({ rows, onOpen, onExport }) {
   const [amonth, setAmonth] = useState(() => firstOfMonth());
@@ -13,7 +14,7 @@ export default function ArchiveView({ rows, onOpen, onExport }) {
   const [sel, setSel] = useState(() => new Set());
 
   const mk = monthKey(amonth);
-  const inMonth = rows.filter((x) => (x.live || '').slice(0, 7) === mk);
+  const inMonth = rows.filter((x) => (x.live || (x.tbd ? x.r.requestDate : '') || '').slice(0, 7) === mk); // '작업자 지정'으로 날짜가 없는 간단 요청은 요청일 달에 (12-10)
   const inTeam = (x, t) => !t || (x.teams || []).includes(t);
   const idsFor = (k, t = team) => {
     const ok = SCOPES.find((x) => x.k === k).ok;
@@ -77,7 +78,7 @@ export default function ArchiveView({ rows, onOpen, onExport }) {
         ) : (
           <>
             <div className="arow head"><span /><span>요청번호</span><span>프로젝트</span><span>요청자</span><span>라이브</span><span>상태</span><span>담당</span><span>개별 받기</span></div>
-            {list.map(({ r, st, live: lv, who }) => (
+            {list.map(({ r, st, live: lv, who, tbd }) => (
               <div className="arow" key={r.id}>
                 <input type="checkbox" aria-label={`${r.title} 선택`} checked={sel.has(r.id)} onChange={(e) => {
                   const next = new Set(sel);
@@ -87,7 +88,7 @@ export default function ArchiveView({ rows, onOpen, onExport }) {
                 <span className="no">{r.no || ''}</span>
                 <button type="button" className="at" onClick={() => onOpen(r.id)}>{r.title}</button>
                 <span className="ad"><b>{r.name}</b><span>{r.dept}</span></span>
-                <span className="mono">{fmt(lv)}</span>
+                <span className="mono">{tbd ? LIVE_BY_STAFF : fmt(lv)}</span>
                 <span><Chip s={st} /></span>
                 <span className={'who' + (who ? '' : ' none')}>{who || '미배정'}</span>
                 <span className="abtns">

@@ -5,7 +5,7 @@
 import { Chip, Tag } from './ui';
 import { LEAD, teamColor } from '@/lib/shared/constants';
 import { fmt, bizDays } from '@/lib/shared/dates';
-import { isDropped, statusLabel } from '@/lib/shared/model';
+import { isDropped, statusLabel, sentRound, roundTitle, LIVE_BY_STAFF } from '@/lib/shared/model';
 
 /* 남은 날 — 끝났거나(완료) 멈춘(보류 · 취소 · 철회) 요청은 촉박 · 지남으로 보지 않음 */
 export function timeLeft(x) {
@@ -27,7 +27,7 @@ export function ReqTags({ x, brief }) {
       {!brief && r.editedAt && <Tag ic="pencil" cls="e" title="요청서가 수정됐어요">수정됨</Tag>}
       {!brief && r.fb?.count > 0 && <Tag ic="redo" cls="m" title={`수정 · 보완 요청 ${r.fb.count}번`}>{`수정 ${r.fb.count}`}</Tag>}
       {!brief && r.proxy && <Tag ic="user" cls="e" title={`${r.proxy.name} 대신 등록`}>대신 등록</Tag>}
-      {!brief && r.results?.round > 0 && <Tag ic="image" cls="ok" title="올라온 완성본">{`${r.results.round}차 완성본`}</Tag>}
+      {!brief && sentRound(r) > 0 && <Tag ic="image" cls="ok" title="요청자에게 보낸 시안">{roundTitle(sentRound(r), r)}</Tag>}
     </>
   );
 }
@@ -41,10 +41,10 @@ export default function RequestRow({ x, onOpen }) {
   const { n, late } = timeLeft(x);
   const gone = isDropped(s);
   const teams = x.teams?.length ? x.teams : team ? [team] : [];
-  const left = s === 'done' ? '완료' : gone ? statusLabel(s) : s === 'hold' ? '보류' : late ? '지남' : n != null && n >= 0 ? `영업일 ${n}일` : '라이브';
+  const left = s === 'done' ? '완료' : gone ? statusLabel(s) : s === 'hold' ? '보류' : late ? '지남' : n != null && n >= 0 ? `영업일 ${n}일` : x.tbd ? '완료 날짜' : '라이브';
   // 간단 요청은 '간단' 표시가 있으니 유형 글자를 또 쓰지 않음
   const what = r.kind === 'quick' ? '' : [r.type, r.items?.length ? `산출물 ${r.items.length}종` : null].filter(Boolean).join(' · ');
-  const leftM = s === 'done' ? '라이브 완료' : gone || s === 'hold' ? '라이브' : late ? '라이브 지남' : n != null && n >= 0 ? `라이브 D-${n}` : '라이브';
+  const leftM = s === 'done' ? '라이브 완료' : gone || s === 'hold' ? '라이브' : late ? '라이브 지남' : n != null && n >= 0 ? `라이브 D-${n}` : x.tbd ? '완료 날짜' : '라이브';
   return (
     <button type="button" className={'row' + (s === 'done' || gone ? ' done' : '')} onClick={() => onOpen(r.id)}>
       <span className="no">{r.no || ''}</span>
@@ -55,7 +55,7 @@ export default function RequestRow({ x, onOpen }) {
       <span className="dept"><div className="dn">{r.name}{r.mine && <em className="me">나</em>}</div><div className="sub">{r.dept}</div></span>
       <span className="d d1">{fmt(draft)}<small>시안</small></span>
       <span className={'d d2' + (late ? ' late' : '')}>
-        {fmt(live)}
+        {x.tbd ? LIVE_BY_STAFF : fmt(live)}
         <small><span className="dk">{left}</span><span className="mpre">{leftM}</span></small>
       </span>
       <span className="chipcell"><Chip s={st} /></span>

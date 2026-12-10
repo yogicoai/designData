@@ -2,15 +2,19 @@ import { after } from 'next/server';
 import { getDb, nowIso } from '@/lib/server/db';
 import { getSession, json, fail, handle } from '@/lib/server/auth';
 import { cleanRequest, cleanQuick, isInvalid, attachFiles, fileInfos, removeRequestFiles, publicRequest, writeRequestDoc } from '@/lib/server/requests';
-import { statusOf, stageOf } from '@/lib/shared/model';
+import { statusOf, stageOf, sentRound, pendingRevs, roundWord } from '@/lib/shared/model';
+import { josa } from '@/lib/shared/josa';
+import { editSay, editSummary } from '@/lib/shared/history';
 import { pickFolder, ensureRequestFolders } from '@/lib/server/storage';
 import { findPerson } from '@/lib/server/users';
 import { logEvent, diffRequest } from '@/lib/server/events';
 import { LEGACY } from '@/lib/shared/constants';
-import { notifyTeam } from '@/lib/server/push';
+import { notifyTeam, notifyWorkers } from '@/lib/server/push';
+import { recountRevs } from '@/lib/server/revs';
 
-/* 수정 { action:'edit', data } · 철회 { action:'withdraw' }
-   본인 요청(ownerId) 또는 담당 팀만. 바뀐 항목은 진행 이력에 남고, 요청자가 고치면 담당 팀에 알림 */
+/* 수정 { action:'edit', data } · 철회 { action:'withdraw' } · 확정 { action:'confirm' } (12-10 예전 '확인 완료')
+   본인 요청(ownerId) 또는 담당 팀만. 바뀐 항목은 진행 이력에 남고, 요청자가 고치면 실제 일하는 사람에게 알림(12-09)
+   12-09 사용자: 요청자는 완료 전까지 언제든 고칠 수 있음(예전엔 작업이 시작되면 막혔음) */
 export const PATCH = handle(async (req, { params }) => {
   const { id } = await params;
   const session = await getSession();
@@ -27,22 +31,27 @@ export const PATCH = handle(async (req, { params }) => {
        업무를 준 사람(요청자)만 — 요청자가 로그인할 수 없는 계정이면 담당 팀이 대신 누를 수 있음(기록에 '대신') */
     if (!mine) {
       const owner = r.ownerId ? await db.collection('users').findOne({ _id: r.ownerId }, { projection: { email: 1, pwHash: 1 } }) : null;
-      if (!session.isAdmin || (owner?.email && owner?.pwHash)) return fail('forbidden', '확인 완료는 업무를 요청한 사람이 눌러요. 요청자 화면의 ‘확인할 일’에 떠 있어요.', 403);
+      if (!session.isAdmin || (owner?.email && owner?.pwHash)) return fail('forbidden', '확정은 업무를 요청한 사람이 눌러요. 요청자 화면의 ‘확인할 일’에 떠 있어요.', 403);
     }
     if (s === 'withdrawn' || s === 'cancel') return fail('invalid', '철회 · 취소된 요청이에요.');
-    if (r.confirmedAt) return fail('invalid', '이미 확인 완료한 요청이에요.');
-    const v = r.revs || {};
-    if ((v.open || 0) + (v.doing || 0) + (v.done || 0) > 0) return fail('invalid', '아직 끝나지 않은 수정 요청이 있어요. 반영된 수정 요청은 [확인 완료] 또는 [다시 수정 요청]을 먼저 눌러 주세요.');
-    if (!(r.results?.round > 0) && !r.reported?.at && s !== 'done') return fail('invalid', '완성본이나 완료 보고가 올라온 뒤에 확인할 수 있어요.');
+    if (r.confirmedAt) return fail('invalid', '이미 확정한 요청이에요.');
+    // 12-09: 반영 전 수정 요청만 막음. 반영된 수정 요청(받은 시안에 들어간 것)은 확정과 함께 '확정'으로
+    if (pendingRevs(r) > 0) return fail('invalid', `아직 반영 전인 수정 요청이 있어요. 고친 ${josa(roundWord(r), '이')} 오면 확인해 주세요.`);
+    const round = sentRound(r);
+    if (!round && !((r.revs?.done || 0) > 0) && s !== 'done') return fail('invalid', `${josa(roundWord(r), '을')} 받은 뒤에 확정할 수 있어요.`);
     const now = nowIso();
-    const round = r.results?.round || 0;
     await db.collection('requests').updateOne({ _id: id }, { $set: { confirmedAt: now, confirmedRound: round, updatedAt: now } });
+    const okd = await db.collection('posts').updateMany(
+      { rid: id, depth: 0, rev: true, deleted: { $ne: true }, rs: 'done' },
+      { $set: { rs: 'ok', rsAt: now }, $push: { stateLog: { to: 'ok', by: session.uid, byName: session.label, at: now, auto: true } } },
+    );
+    if (okd.modifiedCount) await recountRevs(db, id);
     const ev = await logEvent(db, id, 'confirm', session, { round, ...(mine ? {} : { proxy: true }) });
     // 담당 팀이 따로 '완료 처리'를 누르지 않아도 완료
     const from = LEGACY[rv?.status] || rv?.status || 'review';
     if (from !== 'done') {
       await db.collection('reviews').updateOne({ _id: id }, { $set: { status: 'done', updatedAt: now } }, { upsert: true });
-      await logEvent(db, id, 'review', session, { changes: [{ k: 'status', label: '상태', from, to: 'done', fromSt: stageOf(r, rv), toSt: 'done' }], auto: '요청자 확인 완료 → 완료' });
+      await logEvent(db, id, 'review', session, { changes: [{ k: 'status', label: '상태', from, to: 'done', fromSt: stageOf(r, rv), toSt: 'done' }], auto: '요청자 확정 → 완료' });
     }
     const send = await notifyTeam(db, r, 'confirm', session.uid, { eventId: String(ev._id), from: session.label, round });
     if (send) after(send);
@@ -52,7 +61,7 @@ export const PATCH = handle(async (req, { params }) => {
 
   if (body.action === 'withdraw') {
     if (!mine) return fail('forbidden', '본인이 쓴 요청서만 철회할 수 있어요.', 403);
-    if (!['review', 'hold'].includes(s)) return fail('forbidden', '작업을 시작하기 전(요청 · 예정)이거나 보류일 때만 철회할 수 있어요.', 403);
+    if (!['review', 'hold'].includes(s)) return fail('forbidden', '작업을 시작하기 전(요청)이거나 보류일 때만 철회할 수 있어요.', 403);
     const now = nowIso();
     await db.collection('requests').updateOne({ _id: id }, { $set: { withdrawn: true, withdrawnAt: now, updatedAt: now } });
     const ev = await logEvent(db, id, 'withdraw', session);
@@ -65,8 +74,7 @@ export const PATCH = handle(async (req, { params }) => {
   if (body.action === 'edit') {
     if (s === 'withdrawn') return fail('forbidden', '철회된 요청서는 수정할 수 없어요.', 403);
     if (!session.isAdmin && !mine) return fail('forbidden', '이 요청서를 수정할 권한이 없어요. 본인이 쓴 요청서만 수정할 수 있어요.', 403);
-    if (!session.isAdmin && s === 'progress') return fail('forbidden', '작업이 시작된 요청이에요. 고칠 점은 ‘수정 요청’ 탭에 남겨 주세요.', 403);
-    if (!session.isAdmin && s === 'done') return fail('forbidden', '완료된 요청이에요. 고칠 점은 ‘수정 요청’ 탭에, 추가 작업은 새 요청으로 남겨 주세요.', 403);
+    if (!session.isAdmin && s === 'done') return fail('forbidden', `완료된 요청이에요. 고칠 곳은 ‘${roundWord(r)}’ 탭의 [수정 요청하기]로, 추가 작업은 새 요청으로 남겨 주세요.`, 403);
     if (!session.isAdmin && s === 'cancel') return fail('forbidden', '취소된 요청이에요. 다시 진행하려면 새 요청으로 남겨 주세요.', 403);
     const input = { ...(body.data || {}) };
     if (!session.isAdmin) { input.dept = r.dept; input.name = r.name; } // 요청자 칸은 본인 그대로 (바꿀 수 있는 건 담당 팀만)
@@ -91,13 +99,16 @@ export const PATCH = handle(async (req, { params }) => {
     await attachFiles(db, next, session);
     if (changes.length) {
       const ev = await logEvent(db, id, 'edit', session, { changes });
-      if (!session.isAdmin) {
-        const send = await notifyTeam(db, next, 'edit', session.uid, { eventId: String(ev._id), what: changes.slice(0, 4).map((c) => c.label).join(', ') + (changes.length > 4 ? ' 외' : '') });
+      // 요청자가 고치면 실제 일하는 사람에게 — 담당 팀 계정이라도 자기가 요청한 업무를 고친 거면 보냄 (12-10 사용자: 마스터가 요청자인 요청을 고쳐도
+      // 작업자에게 '어느 부분이 수정됐다'는 알림이 가야 함 — 예전엔 담당 팀 계정이 고치면 알림을 안 보냈음). 담당 팀이 남의 요청을 대신 고친 건 그대로 안 보냄
+      if (!session.isAdmin || mine) {
+        // '김바르미 과장님이 쿠폰 번호를 추가했어요.' (여러 칸이면 + '메인 타이틀 수정 · 쿠폰 번호 추가' 한 줄)
+        const send = await notifyWorkers(db, next, rv, 'edit', session.uid, { eventId: String(ev._id), say: editSay(session.label, changes), what: changes.length > 1 ? editSummary(changes) : '' });
         if (send) after(send);
       }
     }
     after(() => writeRequestDoc(db, id));
-    return json(session, { request: publicRequest(next, session.uid), changed: changes.length });
+    return json(session, { request: publicRequest(next, session.uid, session.isAdmin), changed: changes.length });
   }
 
   return fail('bad_action', '알 수 없는 요청이에요.');

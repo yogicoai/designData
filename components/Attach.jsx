@@ -21,9 +21,11 @@ export function useAttach({ role, toast, imgWord = '이미지', maxImg = MAX_IMG
   const stopAll = () => [...now.current.imgs, ...now.current.files].forEach((x) => x.ctl?.abort());
   useEffect(() => stopAll, []); // 창을 닫으면 올리던 것도 멈춤
 
-  async function add(list) {
+  // asFile = 이미지도 썸네일 말고 파일 줄로 (프로젝트 요청서 '기획안 · 원본 자료' 칸 — 기획안 JPG 등, 12-09)
+  async function add(list, { asFile = false } = {}) {
     const all = [...(list || [])];
     if (!all.length) return;
+    const isImg = (f) => !asFile && isImageFile(f);
     const say = [];
     const bad = all.filter((f) => blockedFile(f.name));
     const empty = all.filter((f) => !f.size && !blockedFile(f.name));
@@ -36,8 +38,8 @@ export function useAttach({ role, toast, imgWord = '이미지', maxImg = MAX_IMG
       return arr.slice(0, room);
     };
     const jobs = [
-      ...take(ok.filter(isImageFile), maxImg, now.current.imgs.length, `${imgWord}는`, '장').map((file) => ({ file, img: true, local: URL.createObjectURL(file) })),
-      ...take(ok.filter((f) => !isImageFile(f)), maxFiles, now.current.files.length, '파일은', '개').map((file) => ({ file, img: false })),
+      ...take(ok.filter(isImg), maxImg, now.current.imgs.length, `${imgWord}는`, '장').map((file) => ({ file, img: true, local: URL.createObjectURL(file) })),
+      ...take(ok.filter((f) => !isImg(f)), maxFiles, now.current.files.length, '파일은', '개').map((file) => ({ file, img: false })),
     ].map((j) => ({ ...j, k: 'at' + ++seq, ctl: new AbortController() }));
     if (say.length) toast(say.join(' '));
     if (!jobs.length) return;

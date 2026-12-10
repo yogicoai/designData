@@ -26,7 +26,7 @@ import { store, HINTS_KEY, HINTS_DEFAULT } from '@/lib/client/store';
 import { registerSW, pushStatus, enablePush, disablePush, syncPush, currentEndpoint } from '@/lib/client/push';
 import { SCOPES, teamOf, teamsOf } from '@/lib/shared/constants';
 import { monthKey } from '@/lib/shared/dates';
-import { statusOf, stageOf, liveOf, startOf, draftOf, assigneeOf, safeName, isOpenStatus } from '@/lib/shared/model';
+import { statusOf, stageOf, liveOf, liveTbd, startOf, draftOf, assigneeOf, safeName, isOpenStatus } from '@/lib/shared/model';
 
 const POLL_MS = 15000;
 const VIEWS = ['feed', 'mine', 'list', 'schedule', 'archive', 'report']; // mine · archive = 담당 팀만, report = 리포트(담당 팀 · 마스터 · 임원). 요청서 작성은 팝업(#new 로 와도 팝업)
@@ -52,7 +52,8 @@ export default function DeskApp() {
   const [guide, setGuide] = useState(false); // 사용 방법 창
   const [hints, setHints] = useState(HINTS_DEFAULT); // 설명 글 보기
   const [alert, setAlert] = useState(null);
-  const [zoom, setZoom] = useState(null);
+  const [zoom, setZoom] = useState(null); // 크게 보기 { src, list? } — list 가 있으면 ‹ › 로 넘겨 봄 (12-10)
+  const zoomTo = useCallback((src, list) => setZoom(src ? { src, list: list?.length > 1 ? list : null } : null), []);
   const [home, setHome] = useState(0); // 로고 누를 때마다 +1 → 각 화면을 처음 상태로
   const [compose, setCompose] = useState(null); // 업무 요청하기 팝업 { mode?, n } — mode 가 없으면 고르는 화면부터
   const [push, setPush] = useState('off');
@@ -252,8 +253,8 @@ export default function DeskApp() {
     const who = assigneeOf(r, rv);
     const team = teamOf(r, who);
     const teams = teamsOf(r);
-    // s = 저장된 상태(review · progress · done · hold · cancel · withdrawn), st = 화면에 보이는 상태 6개(요청 · 예정 · 진행 · 검토 · 완료 · 보류)
-    return { r, rv, s: statusOf(r, rv), st: stageOf(r, rv), live: liveOf(r, rv), start: startOf(r, rv), draft: draftOf(r, rv), who, team, teams: teams.length ? teams : team ? [team] : [] };
+    // s = 저장된 상태(review · progress · done · hold · cancel · withdrawn), st = 화면에 보이는 상태(요청 · 진행 · 검토 · 완료 · 보류)
+    return { r, rv, s: statusOf(r, rv), st: stageOf(r, rv), live: liveOf(r, rv), tbd: liveTbd(r, rv), start: startOf(r, rv), draft: draftOf(r, rv), who, team, teams: teams.length ? teams : team ? [team] : [] };
   }), [data]);
   const rowMap = useMemo(() => new Map(rows.map((x) => [x.r.id, x])), [rows]);
   const nOpen = rows.filter((x) => isOpenStatus(x.s)).length;
@@ -379,7 +380,7 @@ export default function DeskApp() {
             <span className="brand-div" aria-hidden="true" />
             <span className="brand-sub">본사 협업</span>
           </a>
-          {/* 확인할 일 — 내 요청 중 결과가 왔는데 [확인 완료] 안 한 것 (접속할 때마다 펼침) */}
+          {/* 확인할 일 — 내 요청 중 결과가 왔는데 [이대로 확정] 안 한 것 (접속할 때마다 펼침) */}
           <ConfirmTodo rows={rows} loaded={data.loaded} hold={!!openId || !!compose || !!panel || guide} onOpen={openDrawer} toast={toast} onChanged={() => refresh(true)} />
           {me.report && (
             <a className="rp-btn" href="#report" aria-current={view === 'report' ? 'page' : undefined} title="리포트 — 요청 · 작업 · 수정 요청 · 확인 날짜">
@@ -409,7 +410,7 @@ export default function DeskApp() {
             <span className="proj-ic"><Icon name="clipboard" size={26} /></span>
             <div className="proj-t">
               <h1>디자인 요청 데스크</h1>
-              <p>디자인 · VMD · 개발, 요청부터 완성본까지 한곳에서</p>
+              <p>디자인 · VMD · 개발, 요청부터 확정까지 한곳에서</p>
             </div>
             <button type="button" ref={askRef} className="btn primary ask-btn" onClick={() => openCompose()}><Icon name="plus" size={20} />업무 요청하기</button>
           </div>
@@ -441,7 +442,7 @@ export default function DeskApp() {
             <Icon name="bell" size={20} />
             <div>
               <b>알림을 켜 두세요</b>
-              <span>{me.isAdmin ? '새 요청이나 수정 요청이 오면 바로 알려 드려요.' : '상태가 바뀌거나 완성본이 올라오면 바로 알려 드려요.'}</span>
+              <span>{me.isAdmin ? '새 요청이나 수정 요청이 오면 바로 알려 드려요.' : '상태가 바뀌거나 시안이 오면 바로 알려 드려요.'}</span>
               <span className="hint-long">창을 닫아도 윈도우 알림으로 와요.</span>
             </div>
             <button type="button" className="btn primary sm" onClick={() => togglePush(true)}>알림 켜기</button>
@@ -450,7 +451,7 @@ export default function DeskApp() {
         )}
         <div className="banner" hidden={!banner}>{banner}</div>
         <main>
-          {view === 'feed' && <FeedView key={'f' + home} rows={rows} me={me} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} toast={toast} onChanged={() => refresh(true)} onZoom={setZoom} />}
+          {view === 'feed' && <FeedView key={'f' + home} rows={rows} me={me} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} toast={toast} onChanged={() => refresh(true)} onZoom={zoomTo} />}
           {view === 'mine' && <MyWorkView key={'m' + home} rows={rows} me={me} loaded={data.loaded} onOpen={openDrawer} />}
           {view === 'list' && <ListView key={'l' + home} rows={rows} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} />}
           {view === 'schedule' && <ScheduleView key={'s' + home} rows={rows} onOpen={openDrawer} onColors={me.isAdmin ? () => setPanel('colors') : null} />}
@@ -472,7 +473,7 @@ export default function DeskApp() {
           onSubmitted={() => refresh(true)}
           onOpen={openSent}
           toast={toast}
-          onZoom={setZoom}
+          onZoom={zoomTo}
         />
       </div>
 
@@ -492,7 +493,7 @@ export default function DeskApp() {
               onAlert={(title, msg) => setAlert({ title, msg })}
               refresh={() => refresh(true)}
               toast={toast}
-              onZoom={setZoom}
+              onZoom={zoomTo}
               onExport={onExport}
             />
           )}
@@ -510,7 +511,7 @@ export default function DeskApp() {
       {panel === 'colors' && realMe.isAdmin && <ColorModal me={realMe} roster={data.roster} onClose={() => setPanel(null)} onSaved={() => refresh(true)} toast={toast} />}
       {guide && <GuideModal me={me} rows={rows} onClose={() => setGuide(false)} onOpen={openDrawer} />}
       {alert && <AlertBox title={alert.title} msg={alert.msg} onClose={() => setAlert(null)} />}
-      <Lightbox src={zoom} onClose={() => setZoom(null)} toast={toast} />
+      <Lightbox src={zoom?.src} list={zoom?.list} onNav={(src) => setZoom((z) => (z ? { ...z, src } : z))} onClose={() => setZoom(null)} toast={toast} />
       <Toast msg={toastMsg} />
     </>
   );

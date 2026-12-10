@@ -1,49 +1,49 @@
 'use client';
 /* 프로젝트 요청서 작성 · 수정 — 한 단계씩 넘기며 쓰기 (2026-12-04 피드백: "어렵게 느끼지 않게 step by step 으로")
-   팀 → 기본 정보 → 기획 → 산출물(개발은 없음) → 일정 → 자료 → 확인. 항목은 팀별 양식(lib/shared/forms.js)을 따른다.
+   팀 → 기본 정보 → 산출물(개발은 없음, 12-09 기획 앞으로) → 기획(+ 참고 자료) → 일정 → 확인. 항목은 팀별 양식(lib/shared/forms.js)을 따른다.
+   기획 단계(12-09) = 기획안 고정 칸(메인 타이틀 · 서브 타이틀 · 기간은 필수, 나머지 선택 — copy 글로 저장)
+   + 대표 상품 아래 '기획안 · 원본 자료'(피그마 주소 = files 글 · [파일 첨부] = refFiles, 이미지도 파일 줄로) + 그 밖의 내용(자유 글, 선택, 양식 버튼 없음)
+   + 참고 자료(레퍼런스 이미지 · 위치 표시 · 설명 — 예전 '자료' 단계를 합침). 개발은 기획안 칸이 없어 링크 · 파일도 예전처럼 참고 자료 안.
+   대표 상품은 기획안 칸 하나(이름만, 예전 상품 줄 · 자사몰 읽기는 없앰).
    단계는 모두 그려 두고 하나만 보임 — 쓰던 내용 · 편집기가 그대로 남음. [다음]은 그 단계에서 빠진 칸만 알려 줌.
    고치기는 단계를 골라 다니며 [수정 저장] (확인 단계 없음) */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import RichEditor from './RichEditor';
 import { Icon, RefImg } from './ui';
 import { api, deleteFile } from '@/lib/client/api';
 import { store, DRAFT_KEY } from '@/lib/client/store';
-import { DEPTS, LEAD, MAX_IMG, TEAM_MAP, fileIdsIn, teamsOf } from '@/lib/shared/constants';
-import { MAX_FILES } from '@/lib/shared/files';
+import { DEPTS, LEAD, MAX_IMG, MAX_TEAMS, TEAM_MAP, fileIdsIn, teamsOf, dropOldTpl } from '@/lib/shared/constants';
+import { MAX_FILES, isImageFile } from '@/lib/shared/files';
 import { useAttach, attachOf, droppedFiles, busyText, FileRows } from './Attach';
 import TeamPicker from './TeamPicker';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
-import { formOf, heroOn, heroText } from '@/lib/shared/forms';
-import { shopNo } from '@/lib/shared/shop';
+import { formOf, heroText, chKind, chEtc, copyFields, copyJoin, COPY_ETC, copyOn, copyReq, copyMiss, hasDev, needsDev } from '@/lib/shared/forms';
 import { josa } from '@/lib/shared/josa';
 import { bizDays, todayStr, fmt, pad } from '@/lib/shared/dates';
 
-const EMPTY = { team: '', teams: [], place: '', dept: '', name: '', etc: false, title: '', type: '', channels: [], channelEtc: '', goal: '', target: '', copy: '', draft: '', live: '', urgent: '', meet: false, files: '', ref: '' };
+/* copy = 불러온 원래 글(그대로 두면 그대로 보냄) · cp = 기획안 고정 칸 { main, sub, … } (12-09) */
+const EMPTY = { team: '', teams: [], place: '', dept: '', name: '', etc: false, title: '', type: '', channels: [], channelEtc: '', goal: '', target: '', copy: '', cp: {}, draft: '', live: '', urgent: '', meet: false, files: '', ref: '' };
 const TEXT_KEYS = ['place', 'title', 'channelEtc', 'goal', 'target', 'copy', 'draft', 'live', 'urgent', 'files', 'ref'];
 const personLabel = (p) => `${p.name} ${p.title}`;
 let keySeq = 0;
 const nextKey = () => 'k' + ++keySeq;
-/* 대표 상품 한 줄 (12-07) — 예전 임시저장 · 요청엔 칸이 빠져 있을 수 있어 늘 세 칸을 채워 둠.
-   img = 자사몰 상품 사진(12-08, 저장됨) · _no 읽은 상품 번호 · _look ''|busy|ok|fail · _colors 색 옵션 · _pname 자사몰 상품명 · _msg (화면에만) */
-const heroRow = (x = {}) => ({ _k: nextKey(), name: String(x.name || ''), color: String(x.color || ''), code: String(x.code || ''), img: String(x.img || ''), _no: '', _look: '', _colors: [], _pname: '', _msg: '' });
-const heroFilled = (list) => list.filter((x) => x.name.trim() || x.color.trim() || x.code.trim());
-
+/* 기획안 필수 칸(12-09 메인 타이틀 · 서브 타이틀 · 기간) — 칸 id = 'cp-' + 칸 key */
+const CP_REQ = formOf('디자인').copy.fields.filter((x) => x.req).map((x) => 'cp-' + x.k);
 /* 빠진 칸 → 그 칸이 있는 단계 (순서 = 먼저 알려 줄 순서) */
-const STEP_OF = { 'f-team': 'team', 'f-dept': 'base', 'f-name': 'base', 'f-title': 'base', 'f-type': 'base', 'f-place': 'base', 'f-channel-etc': 'base', 'f-goal': 'plan', 'f-hero': 'plan', 'f-plan': 'plan', items: 'items', 'f-draft': 'date', 'f-live': 'date', 'f-urgent': 'date' };
+const STEP_OF = { 'f-team': 'team', 'f-dept': 'base', 'f-name': 'base', 'f-title': 'base', 'f-type': 'base', 'f-place': 'base', 'f-channel-etc': 'base', items: 'items', 'f-goal': 'plan', ...Object.fromEntries(CP_REQ.map((k) => [k, 'plan'])), 'f-plan': 'plan', 'f-draft': 'date', 'f-live': 'date', 'f-urgent': 'date' };
 const ERR_ORDER = Object.keys(STEP_OF);
 
 const stepsOf = (cfg, editing) => [
   { k: 'team', label: '팀', title: '어느 팀에 요청할까요?', hint: '두 팀이 같이 해야 하면 두 팀을 골라 주세요.\n먼저 고른 팀이 주 담당이고, 그 팀 양식으로 적어요.' },
   { k: 'base', label: '기본 정보', title: '어떤 작업인가요?', hint: cfg.intro },
+  ...(cfg.step3 ? [{ k: 'items', label: cfg.items.label, title: cfg.step3.title, hint: cfg.step3.sub }] : []), // 12-09 사용자: 기본 정보 다음에 산출물
   { k: 'plan', label: '기획', title: cfg.step2.title, hint: cfg.step2.sub },
-  ...(cfg.step3 ? [{ k: 'items', label: cfg.items.label, title: cfg.step3.title, hint: cfg.step3.sub }] : []),
-  { k: 'date', label: '일정', title: '언제까지 필요한가요?', hint: cfg.step4.sub },
-  { k: 'ref', label: '자료', title: '참고할 자료가 있나요?', hint: `${cfg.step5.sub}\n없으면 그냥 넘어가도 돼요.` },
+  { k: 'date', label: '일정', title: '언제까지 필요한가요?', hint: cfg.step4.sub }, // 12-09 '자료' 단계는 기획 단계 아래 '참고 자료'로 합침
   ...(editing ? [] : [{ k: 'check', label: '확인', title: '이대로 보낼까요?', hint: '고칠 곳이 있으면 [고치기]를 눌러 주세요.' }]),
 ];
 
 /* 빠지거나 잘못된 칸 { 칸 id: 안내 } */
-function problems({ f, items, prods, hasPlan, cfg, showEtc, orig }) {
+function problems({ f, items, cp, cpLoose, hasPlan, cfg, showEtc, orig, teams }) {
   const t = (k) => String(f[k] || '').trim();
   const bad = {};
   if (!teamsOf(f).length) bad['f-team'] = '요청할 팀을 골라 주세요.';
@@ -51,15 +51,19 @@ function problems({ f, items, prods, hasPlan, cfg, showEtc, orig }) {
   if (!t('name')) bad['f-name'] = showEtc ? '이름과 직급을 적어 주세요.' : '요청자를 골라 주세요.';
   if (!t('title')) bad['f-title'] = '프로젝트 이름을 적어 주세요.';
   if (!f.type) bad['f-type'] = '요청 유형을 하나 골라 주세요.';
+  else if (needsDev(cfg, f.type) && !hasDev(teams)) bad['f-type'] = '개발자를 협업에 추가해 주세요.'; // 프로모션 페이지 (12-09)
   if (cfg.place && !t('place')) bad['f-place'] = `${josa(cfg.place.label, '을')} 적어 주세요.`;
   if (cfg.chips && f.channels.includes('기타') && !t('channelEtc')) bad['f-channel-etc'] = `기타 ${cfg.chips.label} 이름을 적어 주세요.`;
   if (cfg.goal && !t('goal')) bad['f-goal'] = `${josa(cfg.goal.label, '을')} 적어 주세요.`; // 디자인 · VMD 는 칸 없음 (12-08)
-  if (heroOn(cfg, f.type)) { // 프로모션 · 이벤트 = 대표 상품 필수 (12-07)
-    const filled = heroFilled(prods);
-    if (!filled.length) bad['f-hero'] = `${josa(cfg.hero.label, '을')} 하나 이상 적어 주세요.`;
-    else if (filled.some((x) => !x.name.trim())) bad['f-hero'] = '상품명이 빠진 줄이 있어요.';
+  // 기획안 필수 칸 (12-09 메인 타이틀 · 서브 타이틀 · 기간 + 개발이 함께하면 '개발팀에 맡길 일' — 쿠폰 번호 · 이벤트페이지 노출상품 URL 은 선택, 등록 시각만 남음).
+  // 고치기에서 기획안 칸을 안 건드렸으면 원래도 필수였던 칸은 묻지 않음 — 예전 요청의 날짜만 바꾸는 수정 등.
+  // 개발을 새로 넣었으면 새로 필수가 된 칸은 물음 (서버와 같은 규칙)
+  if (cfg.copy) for (const x of cfg.copy.fields) {
+    if (!copyReq(x, teams, f.type) || (cpLoose && copyReq(x, teamsOf(orig), orig?.type))) continue;
+    const m = copyMiss(x, cp[x.k]);
+    if (m) bad['cp-' + x.k] = m;
   }
-  if (!hasPlan) bad['f-plan'] = `${josa(cfg.plan.label, '을')} 적어 주세요.`;
+  if (!hasPlan && !cfg.plan.optional) bad['f-plan'] = `${josa(cfg.plan.label, '을')} 적어 주세요.`; // 디자인 · VMD 는 필수 아님 (12-09)
   if (cfg.step3 && !items.length) bad.items = `${josa(cfg.items.label, '을')} 하나 이상 넣어 주세요.`;
   else if (cfg.step3 && items.some((x) => !x.kind)) bad.items = '종류를 고르지 않은 줄이 있어요.';
   const moved = !orig || f.live !== orig.live; // 날짜를 그대로 둔 수정은 지난 날짜여도 됨
@@ -89,13 +93,20 @@ function fromData(d) {
   f.type = cfg.types.includes(d.type) ? d.type : '';
   f.channels = cfg.chips ? (d.channels || []).filter((c) => cfg.chips.options.includes(c)) : [];
   f.meet = !!d.meet;
+  f.cp = copyFields(cfg.copy, f.copy); // 저장된 글 → 기획안 고정 칸 (12-09)
   return f;
 }
+
+/* 기획안 칸 높이 = 글 길이만큼 (field-sizing 을 모르는 브라우저만) */
+const fitTa = (el) => {
+  if (!el || el.offsetParent === null || (typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content'))) return;
+  el.style.height = 'auto';
+  el.style.height = Math.min(360, el.scrollHeight + el.offsetHeight - el.clientHeight) + 'px';
+};
 
 export default function RequestForm({ active, me, roster, editing, seed, onBack, onHas, onCancelEdit, onEditSaved, onSent, toast, onZoom }) {
   const [f, setF] = useState(EMPTY);
   const [items, setItems] = useState([]);
-  const [prods, setProds] = useState([]); // 대표 상품 (12-07)
   const at = useAttach({ role: 'ref', toast }); // 첨부 = 이미지(썸네일 · 위치 표시) + 그 밖의 파일(줄)
   const refImgs = at.imgs;
   const [hasPlan, setHasPlan] = useState(false); // 기획안에 글이 있는지 (편집기는 state 밖이라 따로 셈)
@@ -113,11 +124,21 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   const bodyRef = useRef(null);
   const fileRef = useRef(null);
   const [over, setOver] = useState(false);
+  const srcRef = useRef(null); // '기획안 · 원본 자료' 칸의 [파일 첨부]
+  const [srcOver, setSrcOver] = useState(false);
   const [marks, setMarks] = useState([]); // 첨부 이미지 위 '이 부분' 표시 (12-02)
   const [marking, setMarking] = useState(null);
 
   const cfg = formOf(f.team);
-  const hero = heroOn(cfg, f.type); // 대표 상품 칸이 나오는 유형(프로모션 · 이벤트)인지
+  /* 기획안 고정 칸 (12-09) — 예전 자유 글(COPY_ETC)은 불러온 글에 있을 때만 한 줄 더.
+     예전 화면 상태(고치는 중 코드가 바뀐 7200)엔 cp 가 없고 copy 에 쓰던 글이 있음 → 그 글을 칸으로 나눠 씀(쓰던 글이 안 사라지게) */
+  const cpInit = copyFields(cfg.copy, f.copy);
+  const cp = f.cp || cpInit;
+  const cpShown = cfg.copy ? [...cfg.copy.fields.filter((x) => copyOn(x, teamsOf(f), cp, f.type)), ...(cp.etc || cpInit.etc ? [COPY_ETC] : [])] : []; // '개발팀에 맡길 일'은 개발이 함께할 때만 · 쿠폰 번호 · 이벤트페이지 노출상품 URL 은 프로모션 페이지일 때만
+  const cpHas = Object.values(cp).some((v) => String(v || '').trim());
+  const cpSame = copyJoin(cfg.copy, cp) === copyJoin(cfg.copy, cpInit); // 기획안 칸을 안 건드림(불러온 그대로)
+  const cpLoose = !!editing && formOf(editing.orig.team).copy === cfg.copy && cpSame; // 고치기 · 같은 양식 · 칸 그대로일 때만 필수 칸을 안 물음
+  const src = (cfg.copy && cfg.source) || null; // 기획안 · 원본 자료 칸(디자인 · VMD, 12-09) — 개발은 예전처럼 참고 자료 안에 링크 · 파일
   // 고른 팀 목록 — 예전 임시저장·화면 상태엔 teams 가 없을 수 있어 team 으로 채움 (12-02: 고치는 중 열려 있던 화면이 멈춘 적 있음)
   const fTeams = teamsOf(f);
   const deptList = roster.filter((p) => p.team === f.dept);
@@ -128,29 +149,30 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   const steps = stepsOf(cfg, !!editing);
   const cur = steps[Math.min(step, steps.length - 1)];
   const last = step >= steps.length - 1;
-  const all = problems({ f, items, prods, hasPlan, cfg, showEtc, orig: editing?.orig });
+  const all = problems({ f, items, cp, cpLoose, hasPlan, cfg, showEtc, orig: editing?.orig, teams: fTeams });
   const badStep = (k) => Object.keys(all).some((x) => STEP_OF[x] === k);
   const firstBad = steps.findIndex((s) => badStep(s.k));
   const reach = firstBad < 0 ? steps.length - 1 : firstBad; // 빠진 칸 없이 채운 데까지
-  const dirty = !!(fTeams.length || f.title.trim() || f.type || f.goal.trim() || f.target.trim() || f.copy.trim() || f.live || f.draft || f.files.trim() || f.ref.trim() || items.length || heroFilled(prods).length || refImgs.length || at.files.length || hasPlan);
+  const dirty = !!(fTeams.length || f.title.trim() || f.type || f.goal.trim() || f.target.trim() || cpHas || f.live || f.draft || f.files.trim() || f.ref.trim() || items.length || refImgs.length || at.files.length || hasPlan);
 
   /* 입력값 → 저장할 요청서 본문 */
   const readForm = useCallback(() => {
     const ed = edRef.current;
+    // 기획안 칸 → 글. 칸을 안 건드렸으면 원래 글 그대로(예전 글 모양을 지키고, 진행 기록에 '수정'이 안 남게)
+    const copy = !cfg.copy ? '' : cpSame ? f.copy.trim() : copyJoin(cfg.copy, cp);
     return {
       team: f.team, teams: fTeams, place: cfg.place ? f.place.trim() : '', dept: f.dept, name: f.name.trim(), title: f.title.trim(), type: f.type,
       channels: cfg.chips ? f.channels : [], channelEtc: cfg.chips ? f.channelEtc.trim() : '',
-      goal: f.goal.trim(), target: f.target.trim(), plan: ed ? ed.getText() : '', planHtml: ed ? ed.getHtml() : '', copy: cfg.copy ? f.copy.trim() : '',
+      goal: f.goal.trim(), target: f.target.trim(), plan: ed ? ed.getText() : '', planHtml: ed ? ed.getHtml() : '', copy,
       items: cfg.step3 ? items.map((x) => ({ kind: x.kind, size: (x.size || '').trim(), qty: Number(x.qty) || 1, note: (x.note || '').trim() })) : [],
-      // 대표 상품은 유형과 상관없이 늘 보냄(임시저장에서 유형을 바꿨다 돌아와도 남게) — 서버가 프로모션 · 이벤트가 아니면 버림
-      products: heroFilled(prods).map((x) => ({ name: x.name.trim(), color: x.color.trim(), code: x.code.trim(), ...(x.img ? { img: x.img } : {}) })),
+      // 예전 대표 상품 줄(products)은 안 보냄 — 서버가 고치는 요청의 원래 값을 그대로 둠 (12-09)
       refImages: at.imgs.filter((x) => x.id).map((x) => x.id),
       refFiles: at.files.filter((x) => x.id).map(({ id, name, size }) => ({ id, name, size })),
       marks: marks.filter((m) => refImgs.some((x) => x.id && '/api/files/' + x.id === m.src)),
       draft: f.draft, live: f.live, urgent: f.urgent.trim(), meet: f.meet, files: f.files.trim(), ref: f.ref.trim(),
     };
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
-  }, [f, items, prods, at.imgs, at.files, marks, cfg]);
+  }, [f, items, at.imgs, at.files, marks, cfg]);
 
   const saveDraft = useCallback(() => {
     if (!ready.current || formFor.current !== null) return;
@@ -163,7 +185,6 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   function fill(d) {
     setF(fromData(d));
     setItems((d.items || []).map((x) => ({ ...x, _k: nextKey() })));
-    setProds((Array.isArray(d.products) ? d.products : []).map(heroRow));
     at.set(attachOf(d));
     setMarks(Array.isArray(d.marks) ? d.marks.map((m) => ({ ...m })) : []);
     const ed = edRef.current;
@@ -173,7 +194,7 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
     planNow();
   }
   function clearAll() {
-    setF(EMPTY); setItems([]); setProds([]); at.clear(); setMarks([]); setErrs({}); setMsg('');
+    setF(EMPTY); setItems([]); at.clear(); setMarks([]); setErrs({}); setMsg('');
     edRef.current?.clear();
     setHasPlan(false);
   }
@@ -188,8 +209,18 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
       setStep(1); // 팀은 잘 안 바뀌니 기본 정보부터
       setSeen(99); // 고치기는 모든 단계를 바로 골라 다님
     } else {
-      const s = store.get(DRAFT_KEY);
-      if (s) { fill(s); setF(withMe(fromData(s), me)); } else setF(withMe(EMPTY, me));
+      const s0 = store.get(DRAFT_KEY);
+      // 예전 [기획안 양식 넣기]로 넣고 손대지 않은 양식 글은 빼고 엶 (12-09 — 버튼을 없앰)
+      const tidy = s0?.planHtml ? dropOldTpl(s0.planHtml) : null;
+      const s = tidy != null && tidy !== s0.planHtml ? { ...s0, planHtml: tidy, plan: '' } : s0;
+      if (s) {
+        fill(s);
+        const f0 = withMe(fromData(s), me);
+        // 예전 화면(12-07 ~ 12-08)의 대표 상품 줄이 임시저장에 남아 있으면 기획안 '대표 상품' 칸으로 (상품명 · 색상만)
+        const old = heroText(Array.isArray(s.products) ? s.products.filter((x) => x?.name) : []);
+        if (old && !f0.cp.hero) f0.cp = { ...f0.cp, hero: old };
+        setF(f0);
+      } else setF(withMe(EMPTY, me));
       formFor.current = null;
       setStep(0);
       setSeen(0);
@@ -221,40 +252,15 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   useEffect(() => { if (!editing) onHas?.(dirty); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [dirty, editing]);
 
   const set = (k, v) => { setF((c) => ({ ...c, [k]: v })); if (Object.keys(errs).length) setErrs({}); };
-
-  /* ---------- 대표 상품 (12-07) ---------- 프로모션 · 이벤트를 고르면 빈 줄 하나로 시작 */
-  useEffect(() => { if (hero && !prods.length) setProds([heroRow()]); }, [hero, prods.length]);
-  const setProd = (key, patch) => { setProds((c) => c.map((x) => (x._k === key ? { ...x, ...patch } : x))); if (errs['f-hero']) setErrs({}); };
-  function addProd() {
-    const row = heroRow();
-    setProds((c) => [...c, row]);
-    setTimeout(() => document.getElementById('hero-name-' + row._k)?.focus(), 0);
-  }
-  /* 자사몰 링크 → 사진 · 상품명 · 색 옵션 (12-08) — '품번 · 링크'에 자사몰 상품 주소가 들어오면 0.4초 뒤 GET /api/shop.
-     상품명이 비어 있으면 채우고, 색상 칸은 그 상품의 색 옵션에서 고르게(직접 써도 됨). 주소를 지우면 사진도 빠짐.
-     읽는 동안 주소가 또 바뀌면 늦게 온 답은 버림(_no 비교). 자사몰이 안 열리면 있던 사진은 그대로, 없는 상품이면 뺌 */
-  const shopKey = prods.map((x) => x._k + ':' + shopNo(x.code) + ':' + x._no).join(',');
+  const setCp = (k, v) => {
+    setF((c) => ({ ...c, cp: { ...(c.cp || copyFields(formOf(c.team).copy, c.copy)), [k]: v } }));
+    if (errs['cp-' + k]) setErrs((e) => { const n = { ...e }; delete n['cp-' + k]; return n; });
+  };
+  /* 기획 단계가 보일 때 · 칸을 채워 넣었을 때(고치기 · 임시저장) 칸 높이 맞춤 */
   useEffect(() => {
-    const todo = prods.filter((x) => shopNo(x.code) !== x._no);
-    if (!todo.length) return undefined;
-    const t = setTimeout(() => {
-      for (const x of todo) {
-        const no = shopNo(x.code);
-        const mine = (fn) => setProds((c) => c.map((y) => (y._k === x._k && y._no === no ? fn(y) : y)));
-        if (!no) {
-          setProds((c) => c.map((y) => (y._k === x._k && !shopNo(y.code) ? { ...y, img: '', _no: '', _look: '', _colors: [], _pname: '', _msg: '' } : y)));
-          continue;
-        }
-        setProds((c) => c.map((y) => (y._k === x._k ? { ...y, _no: no, _look: 'busy', _colors: [], _pname: '', _msg: '' } : y)));
-        api('/api/shop?url=' + encodeURIComponent(x.code)).then(
-          ({ product: p }) => mine((y) => ({ ...y, img: p.img || '', _look: 'ok', _colors: p.colors || [], _pname: p.name, name: y.name.trim() ? y.name : p.name })),
-          (e) => mine((y) => ({ ...y, img: e.code === 'not_found' ? '' : y.img, _look: 'fail', _msg: e.message })),
-        );
-      }
-    }, 400);
-    return () => clearTimeout(t);
-    /* eslint-disable-next-line react-hooks/exhaustive-deps */
-  }, [shopKey]);
+    if (cur.k === 'plan') bodyRef.current?.querySelectorAll('.cp-row textarea').forEach(fitTa);
+  }, [cur.k, f.cp]);
+
 
   /* ---------- 단계 넘기기 ---------- */
   function move(i, d) {
@@ -300,12 +306,42 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
     setErrs({});
   }
 
+  /* 프로모션 페이지 [개발 함께 요청하기] — 두 팀이 다 찼으면 '팀' 단계로 (12-09) */
+  function addDev() {
+    const cur = teamsOf(f);
+    if (hasDev(cur)) return;
+    if (cur.length >= MAX_TEAMS) { toast('두 팀까지 고를 수 있어요.\n한 팀을 빼고 ‘개발’을 골라 주세요.'); move(0); return; }
+    changeTeams([...cur, '개발']);
+  }
+
   /* ---------- 산출물 ---------- */
-  function addItem(k) {
+  /* focus: 'qty' 수량 · 'note' 비고(직접 입력 — 무엇인지 적게) · false 옮기지 않음(여러 개를 연달아 고를 때) */
+  function addItem(k, { note = '', focus = 'qty' } = {}) {
     const key = nextKey();
-    setItems((c) => [...c, { _k: key, kind: k, size: cfg.kmap[k]?.size || '', qty: 1, note: '' }]);
+    setItems((c) => [...c, { _k: key, kind: k, size: cfg.kmap[k]?.size || '', qty: 1, note }]);
     setErrs({});
-    setTimeout(() => document.getElementById((k ? 'it-qty-' : 'it-kind-') + key)?.focus(), 0);
+    const id = !k ? 'it-kind-' : focus === 'note' ? 'it-note-' : focus ? 'it-qty-' : '';
+    if (id) setTimeout(() => document.getElementById(id + key)?.focus(), 0);
+  }
+  /* 이름이 있는 산출물 버튼 = 고르기 · 다시 누르면 빼기 (12-09) */
+  const picked = (k) => items.some((x) => x.kind === k);
+  function toggleItem(k) {
+    if (picked(k)) { setItems((c) => c.filter((x) => x.kind !== k)); setErrs({}); }
+    else addItem(k, { focus: false });
+  }
+  const pickBtn = (k, label) => {
+    const on = picked(k);
+    return <button key={k} type="button" className={on ? 'on' : ''} aria-pressed={on} onClick={() => toggleItem(k)}>{on ? '✓ ' : '+ '}{label}</button>;
+  };
+  /* 노출 채널별 줄 — 기본 정보에서 고른 순서가 아니라 채널 목록 순서로 */
+  const pickChs = cfg.byChannel && cfg.chips ? cfg.chips.options.filter((c) => f.channels.includes(c)) : [];
+  const chName = (c) => (c === '기타' && f.channelEtc.trim() ? `기타 (${f.channelEtc.trim()})` : c);
+  /* 종류 고르기 목록 — 채널별로 묶어서 */
+  const kindGroups = [];
+  for (const x of cfg.kinds) {
+    const g = x.ch || '그 밖의 산출물';
+    const last = kindGroups[kindGroups.length - 1];
+    if (last && last[0] === g) last[1].push(x); else kindGroups.push([g, [x]]);
   }
   const setItem = (key, patch) => setItems((c) => c.map((x) => (x._k === key ? { ...x, ...patch } : x)));
   const total = items.reduce((s, x) => s + (Number(x.qty) || 0), 0);
@@ -315,8 +351,14 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
     at.removeImg(x, !editing);
     if (x.id) setMarks((c) => c.filter((m) => m.src !== '/api/files/' + x.id));
   }
+  /* 참고 자료 칸에 놓은 것 — 디자인 · VMD 는 이미지가 아닌 파일이 위 '기획안 · 원본 자료' 칸 줄로 감 (같은 첨부 목록) */
+  function addRef(list) {
+    const arr = [...(list || [])];
+    at.add(arr);
+    if (src && arr.some((x) => !isImageFile(x))) toast(`이미지가 아닌 파일은 위 ‘${src.label}’에 넣었어요.`);
+  }
 
-  /* 화면 캡처 붙여 넣기 (편집기 밖) — 어느 단계에서 붙여도 '자료'에 들어감 */
+  /* 화면 캡처 붙여 넣기 (편집기 밖) — 어느 단계에서 붙여도 기획 단계에 들어감: 이미지 = '참고 자료', 그 밖의 파일 = '기획안 · 원본 자료'(개발은 모두 참고 자료) */
   useEffect(() => {
     if (!active || marking) return;
     const onPaste = (e) => {
@@ -325,7 +367,9 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
       if (!files.length) return;
       e.preventDefault();
       at.add(files);
-      if (cur.k !== 'ref') toast('붙인 파일은 ‘자료’ 단계에 넣었어요.');
+      const ref = '‘참고 자료’';
+      const where = !src || files.every(isImageFile) ? ref : files.some(isImageFile) ? `${ref} · ‘${src.label}’` : `‘${src.label}’`;
+      toast(cur.k === 'plan' ? `붙인 파일은 ${where}에 넣었어요.` : `붙인 파일은 ‘기획’ 단계의 ${where}에 넣었어요.`);
     };
     document.addEventListener('paste', onPaste);
     return () => document.removeEventListener('paste', onPaste);
@@ -392,7 +436,8 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   }
 
   const okAt = (i) => i < reach && i < Math.max(seen, step); // 다 채우고 지나온 단계
-  const F = ({ id, cls = '', children }) => <div className={'f' + (cls ? ' ' + cls : '') + (errs[id] ? ' invalid' : '')}>{children}{errs[id] && <span className="err">{errs[id]}</span>}</div>;
+  // noErr = 안내 글을 칸 안에서 따로 보여 줌(프로모션 페이지 '개발자를 협업에 추가' 상자가 빨개짐 — 같은 말이 두 번 안 나오게)
+  const F = ({ id, cls = '', noErr = false, children }) => <div className={'f' + (cls ? ' ' + cls : '') + (errs[id] ? ' invalid' : '')}>{children}{errs[id] && !noErr && <span className="err">{errs[id]}</span>}</div>;
   /* 단계 한 화면 = 큰 질문 + 설명 + 칸 */
   const Pane = (k, body) => {
     const s = steps.find((x) => x.k === k);
@@ -409,14 +454,100 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
   const planText = cur.k === 'check' ? edRef.current?.getText() || '' : '';
   const planImgs = cur.k === 'check' ? fileIdsIn(edRef.current?.getHtml()).length : 0;
   const proxied = me.isAdmin && f.name && f.name !== me.label;
+  const cpDone = cpShown.filter((x) => String(cp[x.k] || '').trim()); // 적은 기획안 칸
+  const srcSum = src ? [at.files.length && `파일 ${at.files.length}개`, f.files.trim() && '링크 있음'].filter(Boolean).join(' · ') : ''; // 기획안 · 원본 자료
   const sum = cur.k !== 'check' ? [] : [
     ['team', '팀', <><b>{fTeams.join(' + ')}</b><span>{fTeams.map((t) => TEAM_MAP[t].person).join(' · ')}</span></>],
     ['base', '작업', <><b>{f.title}</b><span>{[f.type, cfg.place && f.place, chs].filter(Boolean).join(' · ')}</span>{proxied && <span>{`요청자 ${f.name} (${f.dept})`}</span>}</>],
-    ['plan', '기획', <>{cfg.goal && <span className="clamp">{f.goal}</span>}{hero && heroFilled(prods).length > 0 && <span>{`${cfg.hero.label} ${heroText(heroFilled(prods))}`}</span>}<span>{[`${cfg.plan.label} ${planText.length}자`, planImgs && `본문 이미지 ${planImgs}장`, cfg.copy && f.copy.trim() && '문구 있음'].filter(Boolean).join(' · ')}</span></>],
     ...(cfg.step3 ? [['items', cfg.items.label, <><b>{`${items.length}종 · 총 ${total}개`}</b><span>{items.map((x) => `${x.kind} ${Number(x.qty) || 1}`).join(' · ')}</span></>]] : []),
+    ['plan', '기획', <>
+      {cfg.goal && <span className="clamp">{f.goal}</span>}
+      {cpDone.length > 0 && <span className="clamp">{cpDone.map((x) => `${x.label}: ${String(cp[x.k]).trim().split('\n')[0]}`).join(' / ')}</span>}
+      {srcSum && <span>{`${src.label}: ${srcSum}`}</span>}
+      {(planText || planImgs > 0 || !cfg.plan.optional) && <span>{[`${(cfg.copy && cfg.plan.more) || cfg.plan.label} ${planText.length}자`, planImgs && `본문 이미지 ${planImgs}장`].filter(Boolean).join(' · ')}</span>}
+      {!cfg.goal && !cpDone.length && !srcSum && !planText && !planImgs && <span>적은 내용 없음</span>}
+    </>],
     ['date', '일정', <><b>{`${cfg.live.short} ${fmt(f.live)}`}</b><span>{[f.draft && `${cfg.draft.short} ${fmt(f.draft)}`, n != null && n >= 0 && `영업일 ${n}일 남음`, f.meet && '미팅 희망'].filter(Boolean).join(' · ')}</span>{tight && f.urgent.trim() && <span>{`촉박한 이유: ${f.urgent.trim()}`}</span>}</>],
-    ['ref', '자료', <span>{[refImgs.length && `이미지 ${refImgs.length}장`, at.files.length && `파일 ${at.files.length}개`, marks.length && `위치 표시 ${marks.length}곳`, f.files.trim() && '링크 있음', f.ref.trim() && '설명 있음'].filter(Boolean).join(' · ') || '없음'}</span>],
+    // 참고 자료는 기획 단계 안에 있음 (12-09) — [고치기]는 기획 단계로
+    // 디자인 · VMD 의 파일 · 링크는 위 '기획' 줄(기획안 · 원본 자료)에서 셈
+    ['ref', '자료', <span>{[refImgs.length && `이미지 ${refImgs.length}장`, !src && at.files.length && `파일 ${at.files.length}개`, marks.length && `위치 표시 ${marks.length}곳`, !src && f.files.trim() && '링크 있음', f.ref.trim() && '설명 있음'].filter(Boolean).join(' · ') || '없음'}</span>, 'plan'],
   ];
+
+  /* 기획 단계 아래쪽 — 자유 글 편집기 · 참고 자료.
+     디자인 · VMD = 기획안 칸 → 참고 자료 → 그 밖의 내용 (12-09 사용자: "참고 자료를 그 밖의 내용 위에"), 개발 = 요구사항 → 참고 자료 */
+  const planEd = (
+    <Fragment key="ed">
+      {/* 디자인 · VMD = 참고 자료 다음이라 '참고 자료'처럼 머리줄로 나눔 (참고 자료 안 칸처럼 안 보이게) */}
+      {cfg.copy && <div className="wz-part"><h4 id="plan-lbl">{cfg.plan.more}{cfg.plan.optional ? <small className="opt">선택</small> : <span className="req">*</span>}</h4></div>}
+      <div className={'f full' + (errs['f-plan'] ? ' invalid' : '')}>
+        {!cfg.copy && (
+          <div className="f-row"><span className="lbl" id="plan-lbl">{cfg.plan.label}{cfg.plan.optional ? <small className="opt">선택</small> : <span className="req">*</span>}</span>
+            {cfg.plan.tplBtn && <button type="button" className="linkbtn" onClick={() => edRef.current?.appendTemplate(cfg.plan.tpl)}>{cfg.plan.tplBtn}</button>}</div>
+        )}
+        <RichEditor
+          ref={edRef}
+          toast={toast}
+          onZoom={onZoom}
+          onChange={() => { saveDraft(); planNow(); if (errs['f-plan']) setErrs({}); }}
+          placeholder={cfg.plan.ph}
+        />
+        {errs['f-plan'] && <span className="err">{errs['f-plan']}</span>}
+      </div>
+    </Fragment>
+  );
+  const refsPart = (
+    <Fragment key="refs">
+      {/* 참고 자료 (12-09 사용자: "기획 다음에 자료로 넣지 말고 하나로 합쳐서" — 예전 '자료' 단계) */}
+      <div className="wz-part">
+        <h4>참고 자료</h4>
+        <p className="hint-long">{`${cfg.step5.sub}\n없으면 비워 두세요.`}</p>
+      </div>
+      <div className="f full"><span className="lbl">{src ? cfg.refs.label : `${cfg.refs.label} · 파일`}</span>
+        {cfg.refs.note && <p className="refs-note hint-long" id="refs-note">{cfg.refs.note}</p>}
+        <div
+          className={'drop' + (over ? ' over' : '')}
+          id="drop"
+          tabIndex={0}
+          role="button"
+          aria-label={`${cfg.refs.label} · 파일 첨부`}
+          aria-describedby={cfg.refs.note ? 'refs-note' : undefined}
+          onClick={() => fileRef.current?.click()}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}
+          onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => { e.preventDefault(); setOver(false); addRef(droppedFiles(e.dataTransfer, toast)); }}
+        >
+          {/* 디자인 · VMD 는 파일(PDF · 엑셀 …)을 위 '기획안 · 원본 자료' 칸에서 올림 — 여기는 참고 이미지 */}
+          <b>{src ? '이미지를 끌어다 놓거나 눌러서 고르기' : '파일을 끌어다 놓거나 눌러서 고르기'}</b><br />
+          {src ? `캡처는 Ctrl+V · 이미지 ${MAX_IMG}장까지` : `캡처는 Ctrl+V · 이미지 ${MAX_IMG}장, 파일 ${MAX_FILES}개까지`}
+          {!src && <span className="hint-long"><br />PPT · PSD · AI · 영상 · ZIP 등 어떤 파일이든 되고, 용량 제한이 없어요.</span>}
+        </div>
+        <input type="file" ref={fileRef} multiple hidden accept={src ? 'image/*' : undefined} onChange={(e) => { addRef([...e.target.files]); e.target.value = ''; }} />
+        <div className="thumbs">
+          {refImgs.map((x) => {
+            const src = '/api/files/' + x.id;
+            const nm = x.id ? marks.filter((m) => m.src === src).length : 0;
+            return (
+              <div className="thumb" key={x.k}>
+                <RefImg src={x.local || src} onZoom={onZoom} />
+                {x.busy && <span className="busy">{busyText(x)}</span>}
+                <button type="button" className="x" aria-label={x.busy ? '올리기 취소' : '이미지 빼기'} onClick={() => removeImg(x)}>✕</button>
+                {x.id && <button type="button" className="mark-btn" onClick={() => setMarking({ src, name: cfg.refs.short || '첨부 이미지' })}>{nm ? `${nm}곳 표시함` : '위치 표시'}</button>}
+              </div>
+            );
+          })}
+        </div>
+        {!src && <FileRows files={at.files} onRemove={(x) => at.removeFile(x, !editing)} />}
+        {marks.length > 0 && <MarksBlock marks={marks} onZoom={onZoom} />}
+        {marking && <MarkEditor src={marking.src} name={marking.name} marks={marks.filter((m) => m.src === marking.src)} start={startOf(marks, marking.src)} onClose={() => setMarking(null)} onDone={(list) => { setMarks((c) => replaceMarks(c, marking.src, list)); setMarking(null); }} />}
+        {refImgs.some((x) => x.id) && !marks.length && <span className="hint hint-long">이미지의 [위치 표시]를 누르면 고칠 곳을 그려 넣을 수 있어요.</span>}
+      </div>
+      <div className="f full"><label htmlFor="f-ref">{cfg.refs.desc}</label>
+        <textarea id="f-ref" style={{ minHeight: 64 }} placeholder={cfg.refPh} value={f.ref} onChange={(e) => set('ref', e.target.value)} /></div>
+      {!src && <div className="f full"><label htmlFor="f-files">기획안 · 원본 자료 링크</label>
+        <textarea id="f-files" style={{ minHeight: 64 }} placeholder={cfg.filesPh} value={f.files} onChange={(e) => set('files', e.target.value)} /></div>}
+    </Fragment>
+  );
 
   return (
     <form className="wz" noValidate onSubmit={onSubmit}>
@@ -483,13 +614,17 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
               <label htmlFor="f-title">프로젝트 이름<span className="req">*</span></label>
               <input type="text" id="f-title" placeholder={cfg.titlePh} value={f.title} onChange={(e) => set('title', e.target.value)} />
             </>) })}
-            {F({ id: 'f-type', cls: 'full', children: (<>
+            {F({ id: 'f-type', cls: 'full', noErr: needsDev(cfg, f.type) && !hasDev(fTeams), children: (<>
               <span className="lbl">요청 유형<span className="req">*</span></span>
               <div className="chips" id="f-type" role="radiogroup" aria-label="요청 유형" tabIndex={-1}>
                 {cfg.types.map((t, i) => (
                   <label key={t}><input type="radio" name="type" value={t} id={'f-type-' + i} checked={f.type === t} onChange={() => set('type', t)} /><span>{t}</span></label>
                 ))}
               </div>
+              {/* 프로모션 페이지 = 개발이 꼭 함께 (12-09 사용자: "팀에 개발자 추가해 달라는 문구 · 개발 서브 필수" → "짧게, 친절하게 넣을 필요 없음") */}
+              {needsDev(cfg, f.type) && !hasDev(fTeams) && (
+                <div className={'dev-need' + (errs['f-type'] ? ' bad' : '')} role={errs['f-type'] ? 'alert' : 'note'}><span>{cfg.needDev.note}</span><button type="button" className="btn sm" onClick={addDev}>개발 추가</button></div>
+              )}
             </>) })}
             {cfg.place && F({ id: 'f-place', cls: 'full', children: (<>
               <label htmlFor="f-place">{cfg.place.label}<span className="req">*</span></label>
@@ -508,79 +643,44 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
                 ))}
               </div>
               <input type="text" id="f-channel-etc" placeholder={cfg.chips.etcPh} hidden={!f.channels.includes('기타')} value={f.channelEtc} onChange={(e) => set('channelEtc', e.target.value)} />
+              {cfg.byChannel && cfg.step3 && <span className="hint">{`고른 채널마다 다음 ‘${cfg.items.label}’ 단계에서 만들 것을 골라요.`}</span>}
             </>) })}
-          </div>
-        ))}
-
-        {Pane('plan', (
-          <div className="fields">
-            {cfg.goal && F({ id: 'f-goal', cls: 'full', children: (<>
-              <label htmlFor="f-goal">{cfg.goal.label}<span className="req">*</span></label>
-              <textarea id="f-goal" placeholder={cfg.goal.ph} value={f.goal} onChange={(e) => set('goal', e.target.value)} />
-            </>) })}
-            {cfg.target && <div className="f full"><label htmlFor="f-target">{cfg.target.label}</label>
-              <input type="text" id="f-target" placeholder={cfg.target.ph} value={f.target} onChange={(e) => set('target', e.target.value)} /></div>}
-            {hero && (
-              <div className={'f full' + (errs['f-hero'] ? ' invalid' : '')} id="hero-field">
-                <span className="lbl" id="hero-lbl">{cfg.hero.label}<span className="req">*</span></span>
-                <p className="hero-note">{cfg.hero.note}</p>
-                <div className="items heroes" role="group" aria-labelledby="hero-lbl">
-                  <div className="hero-row head"><span /><span>상품명</span><span>색상</span><span>품번 · 링크</span><span /></div>
-                  {prods.map((x, i) => (
-                    <div className="hero-row" key={x._k}>
-                      <span className="idx">{i ? i + 1 : '메인'}</span>
-                      <input type="text" className="h-name" id={i ? 'hero-name-' + x._k : 'f-hero'} aria-label={`${i ? i + 1 + '번' : '메인'} 상품명`} placeholder={i ? '상품명' : '예) 요기보 맥스'} value={x.name} onChange={(e) => setProd(x._k, { name: e.target.value })} />
-                      <input type="text" className="h-color" aria-label={`${i ? i + 1 + '번' : '메인'} 색상`} list={x._colors.length ? 'hero-colors-' + x._k : undefined} placeholder={x._colors.length ? `색 옵션 ${x._colors.length}개에서 고르기` : i ? '색상' : '예) 아쿠아블루'} value={x.color} onChange={(e) => setProd(x._k, { color: e.target.value })} />
-                      <input type="text" className="h-code" aria-label={`${i ? i + 1 + '번' : '메인'} 품번 · 링크`} placeholder="자사몰 상품 주소 또는 품번 (선택)" value={x.code} onChange={(e) => setProd(x._k, { code: e.target.value })} />
-                      {prods.length > 1 ? <button type="button" className="x" aria-label={`${i ? i + 1 + '번' : '메인'} 상품 빼기`} onClick={() => { setProds((c) => c.filter((y) => y._k !== x._k)); setErrs({}); }}>✕</button> : <span />}
-                      {(x._look || x.img) && (
-                        <div className={'hero-shop' + (x._look === 'fail' ? ' fail' : '')} aria-live="polite">
-                          {x.img && <img src={x.img} alt={`${x._pname || x.name} 상품 사진`} referrerPolicy="no-referrer" />}
-                          {x._look === 'busy' ? <span className="hs-t">자사몰에서 상품 정보를 읽는 중…</span>
-                            : x._look === 'fail' ? <span className="hs-t">{x._msg}</span>
-                            : <span className="hs-t"><b>{x._pname || x.name}</b>{x._colors.length > 0 && <> · 색 옵션 {x._colors.length}개 — 색상 칸에서 고를 수 있어요</>}</span>}
-                          {x._look === 'ok' && x._pname && x.name.trim() !== x._pname && <button type="button" className="linkbtn hs-name" onClick={() => setProd(x._k, { name: x._pname })}>상품명을 ‘{x._pname}’{josa(x._pname, '로').slice(x._pname.length)} 바꾸기</button>}
-                          {x._colors.length > 0 && <datalist id={'hero-colors-' + x._k}>{x._colors.map((c) => <option key={c} value={c} />)}</datalist>}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-                {prods.length < cfg.hero.max && <button type="button" className="linkbtn hero-add" onClick={addProd}>+ 상품 추가</button>}
-                <span className="hint hint-long">{cfg.hero.hint}</span>
-                {errs['f-hero'] && <span className="err">{errs['f-hero']}</span>}
-              </div>
-            )}
-            <div className={'f full' + (errs['f-plan'] ? ' invalid' : '')}>
-              <div className="f-row"><span className="lbl" id="plan-lbl">{cfg.plan.label}<span className="req">*</span></span>
-                <button type="button" className="linkbtn" onClick={() => edRef.current?.appendTemplate(cfg.plan.tpl)}>{cfg.plan.tplBtn}</button></div>
-              <RichEditor
-                ref={edRef}
-                toast={toast}
-                onZoom={onZoom}
-                onChange={() => { saveDraft(); planNow(); if (errs['f-plan']) setErrs({}); }}
-                placeholder={cfg.plan.ph}
-              />
-              {errs['f-plan'] && <span className="err">{errs['f-plan']}</span>}
-            </div>
-            {cfg.copy && <div className="f full"><div className="f-row"><label htmlFor="f-copy">{cfg.copy.label}</label>
-                <button type="button" className="linkbtn" onClick={() => {
-                  const v = f.copy.trim() ? f.copy.replace(/\s*$/, '') + '\n\n' + cfg.copy.tpl : cfg.copy.tpl;
-                  set('copy', v);
-                  setTimeout(() => { const t = document.getElementById('f-copy'); t?.focus(); t?.setSelectionRange(7, 7); }, 0);
-                }}>항목 양식 넣기</button></div>
-              <textarea id="f-copy" style={{ minHeight: 110 }} placeholder={cfg.copy.ph} value={f.copy} onChange={(e) => set('copy', e.target.value)} />
-              <span className="hint hint-long">{cfg.copy.hint}</span></div>}
           </div>
         ))}
 
         {Pane('items', cfg.step3 && (
           <div className="fields">
-            <div className="f full"><span className="lbl">눌러서 추가</span>
-              <div className="quick">
-                {cfg.quick.map((k) => <button key={k} type="button" onClick={() => addItem(k)}>+ {k}</button>)}
-                <button type="button" onClick={() => addItem('')}>+ 직접 입력</button>
-              </div></div>
+            {pickChs.length > 0 ? (
+              <div className="f full"><span className="lbl" id="ch-picks-lbl">노출 채널별로 고르기</span>
+                <div className="ch-picks" aria-labelledby="ch-picks-lbl">
+                  {pickChs.map((c) => (
+                    <div className="ch-pick" key={c} role="group" aria-label={`${chName(c)} ${cfg.items.label}`}>
+                      <b className="ch-name">{chName(c)}</b>
+                      <div className="quick">
+                        {(cfg.byChannel[c] || []).map((x) => pickBtn(chKind(c, x.k), x.k))}
+                        <button type="button" onClick={() => addItem(chEtc(c), { note: c === '기타' ? f.channelEtc.trim() : '', focus: 'note' })}>+ 직접 입력</button>
+                      </div>
+                    </div>
+                  ))}
+                  <div className="ch-pick etc" role="group" aria-label={`채널과 상관없는 ${cfg.items.label}`}>
+                    <b className="ch-name">채널과 상관없이</b>
+                    <div className="quick">
+                      {(cfg.quickEtc || cfg.quick).map((k) => pickBtn(k, k))}
+                      <button type="button" onClick={() => addItem('')}>+ 직접 입력</button>
+                    </div>
+                  </div>
+                </div></div>
+            ) : (
+              <div className="f full"><span className="lbl">눌러서 추가</span>
+                {cfg.byChannel && cfg.chips && (
+                  <p className="ch-none">{`기본 정보에서 ‘${cfg.chips.label}’을 고르면 채널별 ${cfg.items.label}이 여기에 나와요.`}
+                    <button type="button" className="linkbtn" onClick={() => { move(steps.findIndex((s) => s.k === 'base')); setTimeout(() => document.getElementById('f-ch-0')?.focus(), 350); }}>{`${cfg.chips.label} 고르기`}</button></p>
+                )}
+                <div className="quick">
+                  {cfg.quick.map((k) => pickBtn(k, k))}
+                  <button type="button" onClick={() => addItem('')}>+ 직접 입력</button>
+                </div></div>
+            )}
             <div className={'f full' + (errs.items ? ' invalid' : '')} id="items-field">
               <div className="f-row"><span className="lbl">{cfg.items.label}<span className="req">*</span></span>
                 <span className="items-sum">{items.length ? `${items.length}종 · 총 ${total}개` : ''}</span></div>
@@ -600,11 +700,15 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
                           setErrs({});
                         }}>
                           <option value="">종류 선택</option>
-                          {cfg.kinds.map((x) => <option key={x.k} value={x.k}>{x.k}</option>)}
+                          {/* 목록에 없는 종류(이름이 바뀐 예전 것 — 예: 12-09 '자사몰 메인롤링')도 그대로 보이게 */}
+                          {it.kind && !cfg.kmap[it.kind] && <option value={it.kind}>{it.kind}</option>}
+                          {kindGroups.length > 1
+                            ? kindGroups.map(([g, xs]) => <optgroup key={g} label={g}>{xs.map((x) => <option key={x.k} value={x.k}>{x.k}</option>)}</optgroup>)
+                            : cfg.kinds.map((x) => <option key={x.k} value={x.k}>{x.k}</option>)}
                         </select>
                         <input type="text" className="sz" placeholder={cfg.items.size} aria-label={`${i + 1}번 ${cfg.items.size}`} value={it.size || ''} onChange={(e) => setItem(it._k, { size: e.target.value })} />
                         <input type="number" id={'it-qty-' + it._k} className="qty" min="1" max="99" aria-label={`${i + 1}번 수량`} value={it.qty} onChange={(e) => setItem(it._k, { qty: e.target.value === '' ? '' : Math.max(1, parseInt(e.target.value) || 1) })} />
-                        <input type="text" className="nt" placeholder={cfg.items.notePh} aria-label={`${i + 1}번 비고`} value={it.note || ''} onChange={(e) => setItem(it._k, { note: e.target.value })} />
+                        <input type="text" id={'it-note-' + it._k} className="nt" placeholder={/기타$/.test(it.kind) ? '무엇을 만들지 적어 주세요' : cfg.items.notePh} aria-label={`${i + 1}번 비고`} value={it.note || ''} onChange={(e) => setItem(it._k, { note: e.target.value })} />
                         <button type="button" className="x" aria-label={`${i + 1}번 삭제`} onClick={() => setItems((c) => c.filter((x) => x._k !== it._k))}>✕</button>
                       </div>
                     ))}
@@ -614,6 +718,61 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
               <span className="hint hint-long">{cfg.items.hint}</span>
               {errs.items && <span className="err">{errs.items}</span>}
             </div>
+          </div>
+        ))}
+
+        {Pane('plan', (
+          <div className="fields">
+            {cfg.goal && F({ id: 'f-goal', cls: 'full', children: (<>
+              <label htmlFor="f-goal">{cfg.goal.label}<span className="req">*</span></label>
+              <textarea id="f-goal" placeholder={cfg.goal.ph} value={f.goal} onChange={(e) => set('goal', e.target.value)} />
+            </>) })}
+            {cfg.target && <div className="f full"><label htmlFor="f-target">{cfg.target.label}</label>
+              <input type="text" id="f-target" placeholder={cfg.target.ph} value={f.target} onChange={(e) => set('target', e.target.value)} /></div>}
+            {cfg.copy && (
+              <div className="f full" id="cp-field">
+                {/* * 안내 (12-09 사용자: "* 들어간 건 필수 항목이다라는 것도") — 설명 글 보기를 꺼도 늘 보임 */}
+                <div className="f-row"><span className="lbl" id="cp-lbl">{cfg.plan.label}</span>
+                  <span className="cp-reqnote"><span className="req">*</span> 표시는 필수 항목이에요</span></div>
+                <div className="cp-list" role="group" aria-labelledby="cp-lbl">
+                  {cpShown.map((x) => {
+                    const id = 'cp-' + x.k;
+                    return (
+                      <div className={'cp-row' + (x.k === COPY_ETC.k ? ' etc' : '') + (errs[id] ? ' invalid' : '')} key={x.k}>
+                        <label htmlFor={id}>{x.label}{copyReq(x, fTeams, f.type) && <span className="req">*</span>}</label>
+                        <div className="cp-in">
+                          <textarea id={id} rows={1} placeholder={x.ph} value={cp[x.k] || ''} aria-required={copyReq(x, fTeams, f.type) || undefined} aria-invalid={errs[id] ? true : undefined} onChange={(e) => { setCp(x.k, e.target.value); fitTa(e.target); }} />
+                          {x.hint && <span className="hint">{x.hint}</span>}
+                          {errs[id] && <span className="err">{errs[id]}</span>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {/* 기획안 칸 맨 아래(대표 상품 · 예전 글이면 '문구 · 카피' 다음) = 기획안 · 원본 자료 — 피그마 주소 + [파일 첨부](PDF · 엑셀 · JPG 등, 이미지도 파일 줄로) */}
+                  {src && (
+                    <div
+                      className={'cp-row src' + (srcOver ? ' over' : '')}
+                      onDragOver={(e) => { e.preventDefault(); setSrcOver(true); }}
+                      onDragLeave={() => setSrcOver(false)}
+                      onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setSrcOver(false); at.add(droppedFiles(e.dataTransfer, toast), { asFile: true }); }}
+                    >
+                      <label htmlFor="f-files">{src.label}</label>
+                      <div className="cp-in">
+                        <textarea id="f-files" rows={1} placeholder={src.ph} value={f.files} onChange={(e) => { set('files', e.target.value); fitTa(e.target); }} />
+                        <div className="cp-att">
+                          <button type="button" className="btn ghost sm" onClick={() => srcRef.current?.click()}><Icon name="clip" size={16} />파일 첨부</button>
+                          <span className="hint hint-long">{src.note}</span>
+                        </div>
+                        <input type="file" ref={srcRef} multiple hidden onChange={(e) => { at.add([...e.target.files], { asFile: true }); e.target.value = ''; }} />
+                        <FileRows files={at.files} onRemove={(y) => at.removeFile(y, !editing)} />
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <span className="hint hint-long">{cfg.copy.hint}</span>
+              </div>
+            )}
+            {cfg.copy ? [refsPart, planEd] : [planEd, refsPart] /* 키로 자리만 바꿈 — 팀을 바꿔도 편집기 글이 안 날아감 */}
           </div>
         ))}
 
@@ -636,62 +795,14 @@ export default function RequestForm({ active, me, roster, editing, seed, onBack,
           </div>
         ))}
 
-        {Pane('ref', (
-          <div className="fields">
-            <div className="f full"><span className="lbl">{`${cfg.refs.label} · 파일`}</span>
-              {cfg.refs.note && <p className="refs-note hint-long" id="refs-note">{cfg.refs.note}</p>}
-              <div
-                className={'drop' + (over ? ' over' : '')}
-                id="drop"
-                tabIndex={0}
-                role="button"
-                aria-label={`${cfg.refs.label} · 파일 첨부`}
-                aria-describedby={cfg.refs.note ? 'refs-note' : undefined}
-                onClick={() => fileRef.current?.click()}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}
-                onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-                onDragLeave={() => setOver(false)}
-                onDrop={(e) => { e.preventDefault(); setOver(false); at.add(droppedFiles(e.dataTransfer, toast)); }}
-              >
-                <b>파일을 끌어다 놓거나 눌러서 고르기</b><br />
-                {`캡처는 Ctrl+V · 이미지 ${MAX_IMG}장, 파일 ${MAX_FILES}개까지`}
-                <span className="hint-long"><br />PPT · PSD · AI · 영상 · ZIP 등 어떤 파일이든 되고, 용량 제한이 없어요.</span>
-              </div>
-              <input type="file" ref={fileRef} multiple hidden onChange={(e) => { at.add([...e.target.files]); e.target.value = ''; }} />
-              <div className="thumbs">
-                {refImgs.map((x) => {
-                  const src = '/api/files/' + x.id;
-                  const nm = x.id ? marks.filter((m) => m.src === src).length : 0;
-                  return (
-                    <div className="thumb" key={x.k}>
-                      <RefImg src={x.local || src} onZoom={onZoom} />
-                      {x.busy && <span className="busy">{busyText(x)}</span>}
-                      <button type="button" className="x" aria-label={x.busy ? '올리기 취소' : '이미지 빼기'} onClick={() => removeImg(x)}>✕</button>
-                      {x.id && <button type="button" className="mark-btn" onClick={() => setMarking({ src, name: cfg.refs.short || '첨부 이미지' })}>{nm ? `${nm}곳 표시함` : '위치 표시'}</button>}
-                    </div>
-                  );
-                })}
-              </div>
-              <FileRows files={at.files} onRemove={(x) => at.removeFile(x, !editing)} />
-              {marks.length > 0 && <MarksBlock marks={marks} onZoom={onZoom} />}
-              {marking && <MarkEditor src={marking.src} name={marking.name} marks={marks.filter((m) => m.src === marking.src)} start={startOf(marks, marking.src)} onClose={() => setMarking(null)} onDone={(list) => { setMarks((c) => replaceMarks(c, marking.src, list)); setMarking(null); }} />}
-              {refImgs.some((x) => x.id) && !marks.length && <span className="hint hint-long">이미지의 [위치 표시]를 누르면 고칠 곳을 그려 넣을 수 있어요.</span>}
-            </div>
-            <div className="f full"><label htmlFor="f-ref">{cfg.refs.desc}</label>
-              <textarea id="f-ref" style={{ minHeight: 64 }} placeholder={cfg.refPh} value={f.ref} onChange={(e) => set('ref', e.target.value)} /></div>
-            <div className="f full"><label htmlFor="f-files">기획안 · 원본 자료 링크</label>
-              <textarea id="f-files" style={{ minHeight: 64 }} placeholder={cfg.filesPh} value={f.files} onChange={(e) => set('files', e.target.value)} /></div>
-          </div>
-        ))}
-
         {Pane('check', (
           <dl className="wz-sum">
-            {sum.map(([k, label, body]) => (
+            {sum.map(([k, label, body, to]) => (
               <div key={k}>
                 <dt>{label}</dt>
                 <dd>
                   <div className="v">{body}</div>
-                  <button type="button" className="linkbtn" aria-label={`${label} 고치기`} onClick={() => move(steps.findIndex((s) => s.k === k))}>고치기</button>
+                  <button type="button" className="linkbtn" aria-label={`${label} 고치기`} onClick={() => move(steps.findIndex((s) => s.k === (to || k)))}>고치기</button>
                 </dd>
               </div>
             ))}

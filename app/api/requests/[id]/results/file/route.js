@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/server/db';
 import { getSession, fail, handle } from '@/lib/server/auth';
 import { store, join, OUT_DIR, safeRel } from '@/lib/server/storage';
+import { unsentRel } from '@/lib/server/requests';
 import { osPath } from '@/lib/server/storage/local';
 
 const TYPES = {
@@ -18,16 +19,16 @@ async function target(req, params) {
   const rel = safeRel(req.nextUrl.searchParams.get('p'));
   if (!rel) return {};
   const db = await getDb();
-  const r = await db.collection('requests').findOne({ _id: id }, { projection: { folder: 1 } });
+  const r = await db.collection('requests').findOne({ _id: id }, { projection: { folder: 1, sent: 1, results: 1, reported: 1 } });
   if (!r?.folder) return {};
-  return { p: join(r.folder, OUT_DIR, rel), rel };
+  return { p: join(r.folder, OUT_DIR, rel), rel, r };
 }
 
 /* 결과물 파일 보기·받기 (?dl=1 이면 내려받기) */
 export const GET = handle(async (req, { params }) => {
-  await getSession(); // 로그인한 사람만
-  const { p, rel } = await target(req, params);
-  if (!p) return fail('not_found', '파일을 찾을 수 없어요.', 404);
+  const session = await getSession(); // 로그인한 사람만
+  const { p, rel, r } = await target(req, params);
+  if (!p || (!session.isAdmin && unsentRel(r, rel))) return fail('not_found', '파일을 찾을 수 없어요.', 404); // [보내기] 전 차수는 담당 팀만 (12-09)
   const st = store();
   if (st.kind === 'dropbox') {
     const url = await st.link(p).catch(() => null);

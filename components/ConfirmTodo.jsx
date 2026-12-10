@@ -1,10 +1,10 @@
 'use client';
 /* 확인할 일 (2026-12-02) — 헤더 종 옆
    사용자: "요청을 완료 처리 안 한 건은 (피드백 이후) 완료 처리 안 한 게 있다는 걸 접속할 때마다 퀵메뉴 쪽에서 팝업으로 계속 노출 — 1차 · 2차 확인까지"
-   내가 요청한 업무 중 담당 팀이 완성본 · 완료 보고 · 수정 반영을 보냈는데 아직 [확인 완료]를 안 누른 것 (needsConfirm).
+   내가 요청한 업무 중 담당 팀이 시안을 보냈는데(예전 요청은 완료 보고 · 수정 반영) 아직 [이대로 확정]을 안 누른 것 (needsConfirm).
    - 접속할 때마다(페이지를 새로 열 때) 한 번 자동으로 펼침 · 새 항목이 생기면(2차 완성본 등) 다시 펼침 · 닫으면 칩만 남음
    - 요청서 작성 · 요청 상세 · 사용 방법 창이 열려 있을 땐 기다렸다가 닫힌 뒤에 펼침
-   - [확인 완료]는 바로 누를 수 있음 · 반영된 수정 요청은 요청을 열어 수정 요청마다 확인 */
+   - [이대로 확정]은 바로 누를 수 있음(12-09 부터 반영된 수정 요청도 한 번에 같이 확정됨 · 12-10 예전 [확인 완료]) · 고칠 곳이 있으면 열어서 [수정 요청하기] */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './ui';
 import { api } from '@/lib/client/api';
@@ -65,10 +65,10 @@ export default function ConfirmTodo({ rows, loaded, hold, onOpen, toast, onChang
     setBusy(id);
     try {
       await api(`/api/requests/${id}`, { method: 'PATCH', body: { action: 'confirm' } });
-      toast('확인 완료 — 이 업무는 완료됐어요. 담당 팀에 알림이 갔어요.');
+      toast('확정했어요. 이 업무는 완료됐고, 담당 팀에 알림이 갔어요.');
       onChanged();
     } catch (e) {
-      toast(e?.message || '확인 완료를 저장하지 못했어요.');
+      toast(e?.message || '확정하지 못했어요. 다시 시도해 주세요.');
     } finally {
       setBusy('');
     }
@@ -87,10 +87,10 @@ export default function ConfirmTodo({ rows, loaded, hold, onOpen, toast, onChang
             <b>확인할 일 <span className="mono">{items.length}</span>건</b>
             <button type="button" className="btn ghost icon-btn" aria-label="닫기" onClick={() => setOpen(false)}><Icon name="close" size={16} /></button>
           </div>
-          <p className="todo-sub">{'담당 팀이 결과를 보냈어요.\n괜찮으면 [확인 완료]를 눌러 주세요. 그러면 업무가 끝나요.\n고칠 곳이 있으면 열어서 수정 요청을 남겨 주세요.'}</p>
+          <p className="todo-sub">{'담당 팀이 보낸 시안 · 결과예요.\n괜찮으면 [이대로 확정]을 눌러 주세요. 그러면 업무가 끝나요.\n고칠 곳이 있으면 열어서 [수정 요청하기]를 눌러 주세요.'}</p>
           <ul className="todo-list">
             {items.map(({ x, n }) => {
-              const when = [x.r.results?.at, x.r.reported?.at].filter(Boolean).sort().pop();
+              const when = x.r.sent ? x.r.sent.at : [x.r.results?.at, x.r.reported?.at].filter(Boolean).sort().pop();
               return (
                 <li key={x.r.id}>
                   <button type="button" className="todo-open" onClick={() => { setOpen(false); onOpen(x.r.id); }}>
@@ -98,11 +98,7 @@ export default function ConfirmTodo({ rows, loaded, hold, onOpen, toast, onChang
                     <span>{n.label} · {teamsLabel(x.r) || '담당 팀'}</span>
                     {when && <small className="mono">{fmtKst(when)} 받음</small>}
                   </button>
-                  {n.k === 'revs' ? (
-                    <button type="button" className="btn sm" onClick={() => { setOpen(false); onOpen(x.r.id); }}>열어서 확인</button>
-                  ) : (
-                    <button type="button" className="btn primary sm" disabled={!!busy} onClick={() => confirm(x.r.id)}>{busy === x.r.id ? '저장 중…' : '확인 완료'}</button>
-                  )}
+                  <button type="button" className="btn primary sm" disabled={!!busy} onClick={() => confirm(x.r.id)}>{busy === x.r.id ? '저장 중…' : '이대로 확정'}</button>
                 </li>
               );
             })}

@@ -21,6 +21,7 @@ export const PATCH = handle(async (req, { params }) => {
   const text = String(b.text ?? '').trim().slice(0, 5000);
   if (!text) return fail('invalid', '내용을 비울 수는 없어요.');
   let cat = p.cat;
+  if (p.send && b.cat && b.cat !== p.cat) return fail('invalid', '요청자에게 보낸 글은 항목을 바꿀 수 없어요.');
   if (!p.depth && b.cat && b.cat !== p.cat) {
     const r = await db.collection('requests').findOne({ _id: id }, { projection: { team: 1, ownerId: 1, name: 1 } });
     if (!catAllowed(r?.team, b.cat)) return fail('invalid', '항목을 골라 주세요.');
@@ -56,6 +57,7 @@ export const DELETE = handle(async (req, { params }) => {
   const p = await posts.findOne({ _id: pid, rid: id, ...LIVE });
   if (!p) return fail('not_found', '글을 찾을 수 없어요. 이미 지워졌을 수 있어요.', 404);
   if (p.by !== session.uid) return fail('forbidden', '내가 쓴 글만 지울 수 있어요.', 403);
+  if (p.send) return fail('forbidden', '요청자에게 보낸 기록은 지울 수 없어요.', 403); // 요청자가 받은 기록 (12-09)
   if (!p.depth && p.rev && (p.rs || 'open') !== 'open') return fail('forbidden', '담당 팀이 이미 확인한 수정 요청은 지울 수 없어요. 바뀐 내용은 이 글에 답글로 남겨 주세요.', 403);
   const now = nowIso();
   const kids = p.depth ? [] : await posts.find({ rid: id, root: pid, _id: { $ne: pid }, ...LIVE }, { projection: { eventId: 1 } }).toArray();

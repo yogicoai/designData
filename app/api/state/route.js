@@ -56,7 +56,7 @@ export const GET = handle(async (req) => {
   return json(session, {
     rev,
     me,
-    requests: requests.map((r) => publicRequest(r, session.uid)),
+    requests: requests.map((r) => publicRequest(r, session.uid, session.isAdmin)),
     reviews: Object.fromEntries(reviews.map(({ _id, ...rv }) => [_id, rv])),
     roster: rosterOf(users, session.isAdmin),
     teamColors: colors.teams, // 바꾼 팀 색만 (나머지는 기본 색)

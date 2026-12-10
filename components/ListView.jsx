@@ -48,7 +48,7 @@ export default function ListView({ rows, loaded, onOpen, onCompose }) {
           <button type="button" aria-pressed={whose === 'all'} onClick={() => setWhose('all')}>전체 보기</button>
           <button type="button" aria-pressed={whose === 'mine'} onClick={() => setWhose('mine')}>{`내 요청${nMine ? ' ' + nMine : ''}`}</button>
         </div>
-        <span className="lv-n mono">{`${list.length}건${nOpen && nOpen !== list.length ? ` · 미완료 요청 ${nOpen}건` : ''}`}</span>
+        <span className="lv-n mono">{`${list.length}건${nOpen && nOpen !== list.length ? ` · 진행 중인 요청 ${nOpen}건` : ''}`}</span>
       </div>
       <div className="toolbar">
         <input type="text" placeholder="제목 · 요청자 · 부서 · 요청번호 검색" aria-label="검색" value={q} onChange={(e) => setQ(e.target.value)} />

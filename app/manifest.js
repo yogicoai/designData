@@ -4,7 +4,7 @@ export default function manifest() {
     id: '/',
     name: '디자인 요청 데스크',
     short_name: '요청 데스크',
-    description: '요기보 본사 디자인 · VMD · 개발 요청 — 요청부터 완성본까지 한곳에서',
+    description: '요기보 본사 디자인 · VMD · 개발 요청 — 요청부터 확정까지 한곳에서',
     lang: 'ko',
     start_url: '/',
     scope: '/',

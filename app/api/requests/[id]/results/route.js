@@ -2,36 +2,36 @@ import { after } from 'next/server';
 import { getDb } from '@/lib/server/db';
 import { getSession, json, fail, handle } from '@/lib/server/auth';
 import { listResults, saveResultSummary, writeRequestDoc } from '@/lib/server/requests';
-import { notifyOwner } from '@/lib/server/push';
-import { startOnDeliver } from '@/lib/server/stage';
+import { sentRound } from '@/lib/shared/model';
 import { store, join, OUT_DIR, roundName, uploadName, folderLinks, ensureRequestFolders } from '@/lib/server/storage';
 
-/* 결과물 목록 — 드롭박스 '결과물' 폴더를 그대로 읽음 (직접 넣은 파일도 보임) */
+/* 결과물 목록 — 드롭박스 '결과물' 폴더를 그대로 읽음 (직접 넣은 파일도 보임)
+   12-09: 올리기만 한 차수는 담당 팀에게만 — 요청자 · 그 밖의 직원은 [보내기] · [수정 완료]로 보낸 차수까지(sent) */
 export const GET = handle(async (req, { params }) => {
   const { id } = await params;
   const session = await getSession();
   const db = await getDb();
-  const r = await db.collection('requests').findOne({ _id: id });
+  let r = await db.collection('requests').findOne({ _id: id });
   if (!r) return fail('not_found', '요청서를 찾을 수 없어요.', 404);
   const res = await listResults(r);
   const grew = await saveResultSummary(db, r, res, session);
   if (grew) {
-    if (grew.round > 0 && !r.withdrawn) await startOnDeliver(db, id, session, `${grew.round}차 완성본이 올라와 ‘검토’로`);
-    const send = await notifyOwner(db, r, 'results', session.uid, grew);
-    if (send) after(send);
     after(() => writeRequestDoc(db, id));
+    r = (await db.collection('requests').findOne({ _id: id })) || r;
   }
-  /* 다음에 올릴 차수 (12-02 사용자: "수정 요청이 없는데 왜 2차 완성본까지 있어야 하니")
-     최신 완성본을 보고 남긴 수정 요청이 아직 반영 전(요청됨·확인함·수정 중)이면 → 다음 차수(수정 반영본)
-     아니면 → 지금 차수에 더함. 비어 있는 차수 폴더는 셈에서 뺌 */
+  /* 보낸 차수 N · 올려 둔 마지막 차수 latest · 다음에 올릴 차수 target (12-09 사용자: "1차 완성 → 수정 요청 → 수정본 → 완료")
+     아직 아무것도 안 보냈으면 1차(올려 둔 게 있으면 그 차수) · 안 보낸 차수가 있으면 그 차수 · 반영 전 수정 요청이 있으면 N+1차 수정본 · 아니면 보낸 N차에 더함.
+     비어 있는 차수 폴더는 셈에서 뺌 */
+  const n = sentRound(r);
   const latest = Math.max(0, ...res.rounds.filter((g) => g.n && g.files.length).map((g) => g.n));
-  const pend = latest
-    ? await db.collection('posts').countDocuments({ rid: id, depth: 0, rev: true, deleted: { $ne: true }, rs: { $in: ['open', 'seen', 'doing', null] }, round: { $gte: latest } })
-    : 0;
+  const pend = await db.collection('posts').countDocuments({ rid: id, depth: 0, rev: true, deleted: { $ne: true }, rs: { $in: ['open', 'seen', 'doing', null] } });
+  const target = n === 0 ? latest || 1 : latest > n ? latest : pend ? n + 1 : n;
+  const rounds = session.isAdmin ? res.rounds : res.rounds.filter((g) => !g.n || g.n <= n);
   return json(session, {
-    ...res,
-    latest,
-    target: pend ? latest + 1 : latest || 1,
+    rounds,
+    latest: session.isAdmin ? latest : Math.min(latest, n),
+    sent: n,
+    target,
     pendingRevs: pend,
     ...(session.isAdmin && r.folder ? { folder: r.folder, ...folderLinks(r.folder) } : {}),
   });

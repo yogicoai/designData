@@ -10,9 +10,12 @@ import { ReqTags } from './RequestRow';
 import { teamColor, TEAMS, TEAM_MAP } from '@/lib/shared/constants';
 import { solidOn } from '@/lib/shared/colors';
 import { parse, fmt, fmtKst } from '@/lib/shared/dates';
-import { isDropped, isOpenStatus } from '@/lib/shared/model';
+import { isDropped, isOpenStatus, roundTitle, LIVE_BY_STAFF } from '@/lib/shared/model';
 import { formOf } from '@/lib/shared/forms';
 import { catLabel, isRevCat } from '@/lib/shared/posts';
+
+/* 글 이름표 — 담당 팀이 보낸 시안(12-09 send)은 '2차 시안 보냄' */
+const postLabel = (v, r) => (v.send ? `${roundTitle(v.send, r)} 보냄` : catLabel(v.cat));
 import { api } from '@/lib/client/api';
 import { store } from '@/lib/client/store';
 import { progressOf } from '@/lib/shared/revs';
@@ -48,28 +51,17 @@ export function DateBadge({ date, color }) {
   );
 }
 
-/* 요청 전체 진행 5칸 (12-04): 요청 → 예정 → 진행 → 검토 → 완료 + 지금 한 줄 · 진행률 — 상태 이름표와 같은 이름 */
-/* noNow = 상세 팝업처럼 '지금 할 일' 상자가 따로 있으면 단계 이름 한 줄은 빼고 담당 팀이 적은 '지금 하는 일'만 */
+/* 요청 전체 진행 4칸 (12-04 → 12-09 '예정' 없앰): 요청 → 진행 → 검토 → 완료 + 지금 한 줄 — 상태 이름표와 같은 이름
+   noNow = 상세 팝업처럼 '지금 할 일' 상자가 따로 있으면 한 줄은 뺌. 12-09 진행률 · '지금 하는 일'은 없앰(사용자 "진행률은 필요 없을 것 같아") */
 export function ProgressBar({ r, rv, s, compact, noNow }) {
   const pg = progressOf(r, rv || {}, s);
   const stop = s === 'cancel' || s === 'withdrawn' || s === 'hold';
-  // 끝난(완료) · 접은(취소 · 철회) 요청엔 담당 팀의 '지금 하는 일' · 진행률을 안 보임 —
-  // '요청자 확인을 기다려요' 같은 지난 한 줄이 완료 뒤에도 남지 않게 (오른쪽 '한눈에 보기'와 같은 기준)
-  const live = isOpenStatus(s);
-  const showNote = !!rv?.now && live;
-  const showPct = rv?.pct != null && rv.pct !== '' && live;
   return (
     <div className={'pg' + (compact ? ' compact' : '') + (stop ? ' stop' : '')}>
       <ol className="pg-steps" aria-label="진행 단계">
         {pg.steps.map((x) => <li key={x.k} className={x.state} aria-current={x.state === 'now' ? 'step' : undefined}><span className="pg-dot" /><span className="pg-l">{x.label}</span></li>)}
       </ol>
-      {(!noNow || ((showNote || showPct) && !stop)) && (
-        <div className="pg-now">
-          {!noNow && <b>{pg.now}</b>}
-          {showNote && <span className="pg-note">{noNow ? `담당 팀: ${rv.now}` : `· ${rv.now}`}</span>}
-          {showPct && <span className="pg-pct"><span className="pg-track"><i style={{ width: `${rv.pct}%` }} /></span>{`${rv.pct}%`}</span>}
-        </div>
-      )}
+      {!noNow && <div className="pg-now"><b>{pg.now}</b></div>}
     </div>
   );
 }
@@ -113,7 +105,7 @@ function FeedComments({ r, onZoom }) {
               <span className="fcm-h">
                 <b>{v.byName}</b>
                 <span className="fc-at">{fmtKst(v.at)}</span>
-                {v.cat && v.cat !== 'talk' && <span className={'po-cat' + (isRevCat(v.cat) ? ' rev' : '')}>{catLabel(v.cat)}</span>}
+                {v.cat && v.cat !== 'talk' && <span className={'po-cat' + (isRevCat(v.cat) ? ' rev' : '')}>{postLabel(v, r)}</span>}
               </span>
               {v.text && <p>{v.text}</p>}
               {(imgs.length > 0 || nMarks > 0 || (v.files || []).length > 0) && (
@@ -147,8 +139,12 @@ function FeedCard({ x, onOpen, me, toast, onChanged, onZoom }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const cfg = formOf(r.team);
-  const thumbs = r.results?.thumbs || [];
-  const more = Math.max(0, (r.results?.images || 0) - thumbs.length);
+  // 미리보기 = 요청자에게 보낸 차수(12-09 sent — 담당 팀이 올리기만 한 파일은 안 보임). sent 가 없는 예전 요청은 올라온 완성본
+  const dl = r.sent
+    ? { n: r.sent.n || 0, thumbs: r.sent.thumbs || [], caps: r.sent.caps || [], images: r.sent.images || 0, files: r.sent.files || 0 }
+    : { n: r.results?.round || 0, thumbs: r.results?.thumbs || [], caps: [], images: r.results?.images || 0, files: r.results?.count || 0 };
+  const thumbs = dl.thumbs.length ? dl.thumbs.map((p) => `/api/requests/${r.id}/results/file?p=${encodeURIComponent(p)}`) : dl.caps.map((id) => '/api/files/' + id);
+  const more = dl.thumbs.length ? Math.max(0, dl.images - thumbs.length) : 0;
   const last = r.chat?.last;
   const co = teams.slice(1).map((t) => TEAM_MAP[t]?.person).filter(Boolean);
 
@@ -184,7 +180,7 @@ function FeedCard({ x, onOpen, me, toast, onChanged, onZoom }) {
             <div>
               <h3>{r.title}</h3>
               <p>
-                <span>{`${start ? fmt(start) : '—'} → ${fmt(live)} ${cfg.live.short}`}</span>
+                <span>{x.tbd ? `${start ? `${fmt(start)} 시작 · ` : ''}완료 날짜 ${LIVE_BY_STAFF}` : `${start ? fmt(start) : '—'} → ${fmt(live)} ${cfg.live.short}`}</span>
                 <span className="fc-charge">{who ? `담당 ${who}${co.length ? ` · 함께 ${co.join(', ')}` : ''}` : '담당 배정 전'}</span>
                 <ReqTags x={x} brief />
               </p>
@@ -196,13 +192,13 @@ function FeedCard({ x, onOpen, me, toast, onChanged, onZoom }) {
       <div className="fc-foot">
         <button type="button" className="fc-talk-btn" aria-expanded={talk} onClick={() => { setTalk((v) => !v); setAll(false); }}><Icon name="chat" size={16} />{`댓글 ${r.chat?.n || 0}`}</button>
         {r.fb?.count > 0 && <span className="rev"><Icon name="redo" size={15} />{`수정 요청 ${r.fb.count}${r.revs?.total ? ` · 반영 ${(r.revs.done || 0) + (r.revs.ok || 0)}/${r.revs.total}` : ''}`}</span>}
-        {r.results?.round > 0 && (
-          <button type="button" className="fc-thumbs" title={`${r.results.round}차 완성본 · 파일 ${r.results.count}개`} aria-label={`${r.results.round}차 완성본 보기`} onClick={() => onOpen(r.id)}>
-            <span className="fc-round">{`${r.results.round}차 완성본`}</span>
+        {dl.n > 0 && (
+          <button type="button" className="fc-thumbs" title={`${roundTitle(dl.n, r)}${dl.files ? ` · 파일 ${dl.files}개` : ''}`} aria-label={`${roundTitle(dl.n, r)} 보기`} onClick={() => onOpen(r.id)}>
+            <span className="fc-round">{roundTitle(dl.n, r)}</span>
             {thumbs.map((p, i) => (
               <span key={p} className="fc-th">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/api/requests/${r.id}/results/file?p=${encodeURIComponent(p)}`} alt="" loading="lazy" />
+                <img src={p} alt="" loading="lazy" />
                 {i === thumbs.length - 1 && more > 0 && <span className="fc-more">{`+${more}`}</span>}
               </span>
             ))}
@@ -218,7 +214,7 @@ function FeedCard({ x, onOpen, me, toast, onChanged, onZoom }) {
             <button type="button" className="fc-last" onClick={() => onOpen(r.id)}>
               <Avatar name={last.byName} size={32} />
               <div>
-                <span><b>{last.byName}</b> <span className="fc-at">{fmtKst(last.at)}</span>{last.cat && <span className={'po-cat' + (isRevCat(last.cat) ? ' rev' : '')}>{catLabel(last.cat)}</span>}</span>
+                <span><b>{last.byName}</b> <span className="fc-at">{fmtKst(last.at)}</span>{last.cat && <span className={'po-cat' + (isRevCat(last.cat) ? ' rev' : '')}>{postLabel(last, r)}</span>}</span>
                 <p>{last.reply ? '↳ ' : ''}{last.text}</p>
               </div>
             </button>
@@ -241,13 +237,24 @@ function FeedCard({ x, onOpen, me, toast, onChanged, onZoom }) {
   );
 }
 
+/* 피드 묶음 순서 — 남은 일이 위, 끝난 일이 아래 (12-10) */
+const GROUPS = [
+  { k: 'live', label: '진행 중인 요청', of: (s) => isOpenStatus(s) },
+  { k: 'done', label: '완료된 요청', of: (s) => s === 'done' },
+  { k: 'drop', label: '취소 · 철회된 요청', of: (s) => isDropped(s) },
+];
+
 export default function FeedView({ rows, me, loaded, onOpen, onCompose, toast, onChanged, onZoom }) {
   const whoKey = `drq-feed-who:${me?.uid || ''}`;
   const [who, setWho] = useState(() => (store.get(whoKey) === 'mine' ? 'mine' : 'all')); // 전체 | 내 요청 (이 브라우저에 기억)
-  const [filter, setFilter] = useState('open'); // open | done | all
+  // 보기 — 12-10 사용자 "완료된 작업물이 사라짐 · 완료 처리돼서 남아야 하는데 · 완료된 건 아래쪽에, 남은 작업을 위에"
+  //   → 기본 = 전체: '진행 중인 요청'(요청 · 진행 · 검토 · 보류)을 위에 모두, '완료된 요청' · '취소 · 철회된 요청'은 그 아래(연초록 완료 카드) · 고른 보기는 이 브라우저에 기억
+  const viewKey = `drq-feed-view:${me?.uid || ''}`;
+  const [filter, setFilter] = useState(() => { const v = store.get(viewKey); return ['open', 'done', 'all'].includes(v) ? v : 'all'; }); // open | done | all
   const [team, setTeam] = useState('');
   const [months, setMonths] = useState(WINDOW);
   useEffect(() => { store.set(whoKey, who); }, [whoKey, who]);
+  useEffect(() => { store.set(viewKey, filter); }, [viewKey, filter]);
 
   const nMine = rows.filter((x) => x.r.mine && isOpenStatus(x.s)).length;
   const list = useMemo(() => rows
@@ -259,13 +266,20 @@ export default function FeedView({ rows, me, loaded, onOpen, onCompose, toast, o
       return true;
     })
     .sort((a, b) => actAt(b).localeCompare(actAt(a))), [rows, who, filter, team]);
+  // 묶음 — 진행 중인 요청은 오래돼도 늘 다 보이고(남은 일이라), '이전 2달 더 보기'는 끝난 요청(완료 · 취소 · 철회)에만
   const cutoff = monthsAgo(months);
-  const shown = list.filter((x) => actAt(x) >= cutoff);
-  const older = list.length - shown.length;
-  const nextN = older ? list.filter((x) => actAt(x) < cutoff && actAt(x) >= monthsAgo(months + WINDOW)).length : 0;
+  const groups = GROUPS.map((g) => {
+    const all = list.filter((x) => g.of(x.s));
+    return { ...g, total: all.length, items: g.k === 'live' ? all : all.filter((x) => actAt(x) >= cutoff), all };
+  }).filter((g) => g.total);
+  const ended = groups.filter((g) => g.k !== 'live').flatMap((g) => g.all);
+  const shownN = groups.reduce((n, g) => n + g.items.length, 0);
+  const older = ended.filter((x) => actAt(x) < cutoff).length;
+  const nextN = older ? ended.filter((x) => actAt(x) < cutoff && actAt(x) >= monthsAgo(months + WINDOW)).length : 0;
+  const heads = filter === 'all'; // 전체 보기에서만 묶음 이름(진행 중인 요청 · 완료된 요청 …)
   const moreBtn = older > 0 && (
     <button type="button" className="btn feed-more" onClick={() => setMonths((v) => v + WINDOW)}>
-      {`이전 ${WINDOW}달 더 보기${nextN ? ` · ${nextN}건` : ''}`}<small>{`${months}달보다 오래된 요청 ${older}건`}</small>
+      {`이전 ${WINDOW}달 더 보기${nextN ? ` · ${nextN}건` : ''}`}<small>{`${months}달보다 오래된 ${filter === 'done' ? '완료된 ' : '끝난 '}요청 ${older}건`}</small>
     </button>
   );
   const reset = (fn) => (v) => { fn(v); setMonths(WINDOW); };
@@ -279,7 +293,7 @@ export default function FeedView({ rows, me, loaded, onOpen, onCompose, toast, o
             <button type="button" aria-pressed={who === 'mine'} onClick={() => reset(setWho)('mine')}>{`내 요청${nMine ? ' ' + nMine : ''}`}</button>
           </div>
           <select aria-label="보기" value={filter} onChange={(e) => reset(setFilter)(e.target.value)}>
-            <option value="open">미완료 요청</option>
+            <option value="open">진행 중인 요청</option>
             <option value="done">완료된 요청</option>
             <option value="all">전체</option>
           </select>
@@ -292,7 +306,7 @@ export default function FeedView({ rows, me, loaded, onOpen, onCompose, toast, o
           </div>
         </div>
 
-        {!shown.length ? (
+        {!shownN ? (
           <div className="empty feed-empty">
             <Icon name={list.length || (rows.length && who === 'all') ? 'search' : 'inbox'} size={28} cls="hero" />
             <b>{!loaded ? '불러오는 중이에요' : older ? `최근 ${months}달 동안 움직인 요청이 없어요` : who === 'mine' && !rows.some((x) => x.r.mine) ? '아직 내가 올린 요청이 없어요' : rows.length ? '조건에 맞는 요청이 없어요' : '아직 올라온 요청이 없어요'}</b>
@@ -301,9 +315,14 @@ export default function FeedView({ rows, me, loaded, onOpen, onCompose, toast, o
             ))}
           </div>
         ) : (
-          <ol className="feed">
-            {shown.map((x) => <FeedCard key={x.r.id} x={x} onOpen={onOpen} me={me} toast={toast} onChanged={onChanged} onZoom={onZoom} />)}
-          </ol>
+          groups.filter((g) => g.items.length).map((g) => (
+            <section key={g.k} className={'feed-grp ' + g.k} aria-label={g.label}>
+              {heads && <h3 className="feed-grp-h">{g.label}<span className="mono">{`${g.total}건`}</span></h3>}
+              <ol className="feed">
+                {g.items.map((x) => <FeedCard key={x.r.id} x={x} onOpen={onOpen} me={me} toast={toast} onChanged={onChanged} onZoom={onZoom} />)}
+              </ol>
+            </section>
+          ))
         )}
         {moreBtn}
       </div>
