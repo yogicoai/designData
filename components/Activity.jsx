@@ -79,6 +79,8 @@ export function Composer({ r, s, me, toast, onZoom, onPosted, ask, mode, res, se
   const sendMode = mode === 'send';
   const closed = s === 'withdrawn' || s === 'cancel';
   const [text, setText] = useState('');
+  const [url, setUrl] = useState(''); // 협업 요청(팀마다 따로 · 12-10) — 각자 진행한 결과를 볼 주소 (선택)
+  const urlOn = sendMode && !!r.inSplit;
   const at = useAttach({
     role: 'fb', toast, imgWord: '캡처', maxImg: MAX_IMG, maxFiles: MAX_POST_FILES,
     // 붙인 캡처는 올라가자마자 표시 화면으로 (말 대신 이미지 위에 '이 부분')
@@ -140,7 +142,7 @@ export function Composer({ r, s, me, toast, onZoom, onPosted, ask, mode, res, se
     return () => document.removeEventListener('paste', on);
   }, [closed]);
 
-  function reset() { setText(''); at.clear(); setMarks([]); }
+  function reset() { setText(''); setUrl(''); at.clear(); setMarks([]); }
   const doneMarking = (list) => {
     const src = marking.src;
     setMarks((cur) => replaceMarks(cur, src, list));
@@ -148,7 +150,7 @@ export function Composer({ r, s, me, toast, onZoom, onPosted, ask, mode, res, se
   };
   const nOn = (src) => marks.filter((m) => m.src === src).length;
   const removeImg = (x) => { at.removeImg(x, true); setMarks((cur) => cur.filter((m) => m.src !== '/api/files/' + x.id)); };
-  const filled = !!text.trim() || imgs.length > 0 || at.files.length > 0 || marks.length > 0;
+  const filled = !!text.trim() || !!url.trim() || imgs.length > 0 || at.files.length > 0 || marks.length > 0;
 
   async function submit() {
     if (at.busy) { toast('파일을 올리는 중이에요. 다 올라가면 다시 눌러 주세요.'); return; }
@@ -158,11 +160,11 @@ export function Composer({ r, s, me, toast, onZoom, onPosted, ask, mode, res, se
     try {
       const body = { text: text.trim(), images: imgs.map((x) => x.id).filter(Boolean), files: at.files.filter((x) => x.id).map(({ id, name }) => ({ id, name })), marks };
       if (sendMode) {
-        const j = await api(`/api/requests/${r.id}/send`, { method: 'POST', body: { ...body, n: send.n } });
+        const j = await api(`/api/requests/${r.id}/send`, { method: 'POST', body: { ...body, n: send.n, track: r.track || '', ...(urlOn && url.trim() ? { url: url.trim() } : {}) } });
         reset();
         toast(`${josa(roundTitle(j.n, r), '을')} 보냈어요. 요청자에게 알림이 갔어요.`);
       } else {
-        await api(`/api/requests/${r.id}/posts`, { method: 'POST', body: { ...body, cat: 'fix' } });
+        await api(`/api/requests/${r.id}/posts`, { method: 'POST', body: { ...body, cat: 'fix', track: r.track || '' } });
         reset();
         toast(r.mine ? '수정 요청을 보냈어요. 담당 팀에 알림이 갔어요.' : '수정 요청을 남겼어요.');
       }
@@ -241,6 +243,12 @@ export function Composer({ r, s, me, toast, onZoom, onPosted, ask, mode, res, se
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => { const files = droppedFiles(e.dataTransfer, toast); if (files.length) { e.preventDefault(); e.stopPropagation(); addFiles(files); } }}
       />
+      {urlOn && (
+        <label className="qc-url">
+          <span>{`확인할 주소`}<small>선택</small></span>
+          <input type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={r.team === '개발' ? '예) 작업한 페이지 주소 · 테스트 주소' : '예) 피그마 · 시안 링크'} aria-label="확인할 주소" />
+        </label>
+      )}
       <div className="qc-foot">
         {sendMode && <span className="qc-note">{send.files > 0 ? `올린 파일 ${send.files}개와 함께 보내요.` : '올린 파일 없이 보내요.'}</span>}
         <span className="sp" />
@@ -336,6 +344,16 @@ export function RevItem({ r, p, me, reload, toast, onZoom, nested }) {
   );
 }
 
+/* 보낼 때 남긴 '확인할 주소' (협업 요청 · 12-10) — http(s) 주소만 링크, 그 밖엔 글로 */
+export function SendUrl({ url }) {
+  const ok = /^https?:\/\//i.test(url);
+  return (
+    <p className="dl-url"><Icon name="link" size={14} /><span>확인할 주소</span>
+      {ok ? <a href={url} target="_blank" rel="noopener noreferrer">{url}</a> : <b>{url}</b>}
+    </p>
+  );
+}
+
 /* ---------- 담당 팀이 보낼 때 남긴 글 (12-09 send) · 예전 '완료 보고' ---------- */
 export function SendNote({ r, p, me, reload, toast, onZoom, noThumbs, big }) {
   const [mode, setMode] = useState('');
@@ -359,6 +377,7 @@ export function SendNote({ r, p, me, reload, toast, onZoom, noThumbs, big }) {
       {mode === 'edit'
         ? <EditBox r={r} p={p} toast={toast} onCancel={() => setMode('')} onDone={() => { setMode(''); reload(); }} />
         : <div className="po-text">{p.text}</div>}
+      {p.url && <SendUrl url={p.url} />}
       {!big && imgs}
       <FileList files={p.files} toast={toast} />
       <MarksBlock marks={p.marks} onZoom={onZoom} />

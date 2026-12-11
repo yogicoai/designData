@@ -179,6 +179,7 @@ textarea { resize: vertical; min-height: 96px; line-height: 1.6; }
 .it .idx { font-size: 13px; color: var(--faint-2); font-variant-numeric: tabular-nums; }
 .it input, .it select { padding: 9px 11px; font-size: 14px; border-radius: 10px; }
 .it input[type=number] { text-align: right; font-variant-numeric: tabular-nums; }
+.it input:disabled { background: var(--fill-2); color: var(--muted); border-color: var(--line-3); cursor: not-allowed; font-size: 13px; } /* 전사 프로모션 POP = 매장별 고정 규격 · 수량 (12-11 VMD) */
 .it .x { border: 0; background: none; color: var(--faint-2); font-size: 15px; padding: 6px; border-radius: 8px; }
 .it .x:hover { color: var(--warn); background: var(--warn-soft); }
 .items-empty { padding: 20px; font-size: 14px; line-height: 1.65; color: var(--faint); text-align: center; background: var(--fill-2); white-space: pre-line; }
@@ -983,17 +984,18 @@ button.rm { cursor: pointer; }
 .feed-grp-h::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .fc { display: grid; gap: 0; width: 100%; text-align: left; padding: 0; border: 1px solid #D5DAE0; border-radius: var(--r-l); background: #fff; color: inherit; transition: box-shadow .15s, border-color .15s; }
 .fc:hover { border-color: var(--faint-2); box-shadow: 0 4px 14px rgba(25, 31, 40, .07); }
-/* 완료된 카드 = 연초록 면 + 왼쪽 초록 띠 + ✓ 칩 (12-02 사용자 "완료 처리되면 색상 덮어쓰게 — 완료했구나 알 수 있게"). 피드에서만 */
-.fc.fc-fin { position: relative; background: #F0F9F5; border-color: #BFE3D1; }
-.fc.fc-fin::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; bottom: 0; width: 5px; background: var(--s-done); pointer-events: none; }
-.fc.fc-fin:hover { border-color: #93CFB4; }
-.fc-fin .fc-talk { background: #E6F4ED; border-top-color: #D3EBDE; }
-.fc-fin .fc-head .chip { background: #16805A; color: #fff; }
-.fc-fin .dbadge small { color: #16805A; }
-.fc-fin .dbadge b { background: #D8EEE3; color: #16805A; }
-.fc-fin .pg { --brand: #22A06B; --brand-ink: #16805A; --brand-ring: rgba(34, 160, 107, .2); }
-.fc-fin .pg-steps li::before { background: #CFE6DA; }
-.fc-fin .fc-open:hover .fc-title h3 { color: #16805A; }
+/* 완료된 카드 = 연한 팀 색 면 + 왼쪽 팀 색 띠 + ✓ 완료 칩 (12-02 사용자 "완료 처리되면 색상 덮어쓰게"). 피드에서만
+   12-10 동료 피드백: 초록 대신 그 요청의 주 팀 색(--fc · --fci · --fcs = FeedView finVars) */
+.fc.fc-fin { position: relative; background: color-mix(in srgb, var(--fc) 7%, #fff); border-color: color-mix(in srgb, var(--fc) 32%, #fff); }
+.fc.fc-fin::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; bottom: 0; width: 5px; background: var(--fc); pointer-events: none; }
+.fc.fc-fin:hover { border-color: color-mix(in srgb, var(--fc) 55%, #fff); }
+.fc-fin .fc-talk { background: color-mix(in srgb, var(--fc) 10%, #fff); border-top-color: color-mix(in srgb, var(--fc) 18%, #fff); }
+.fc-fin .fc-head .chip { background: var(--fcs); color: #fff; }
+.fc-fin .dbadge small { color: var(--fci); }
+.fc-fin .dbadge b { background: color-mix(in srgb, var(--fc) 16%, #fff); color: var(--fci); }
+.fc-fin .pg { --brand: var(--fc); --brand-ink: var(--fci); --brand-ring: color-mix(in srgb, var(--fc) 22%, transparent); }
+.fc-fin .pg-steps li::before { background: color-mix(in srgb, var(--fc) 24%, #fff); }
+.fc-fin .fc-open:hover .fc-title h3 { color: var(--fci); }
 .fc-head { display: flex; align-items: center; gap: 12px; padding: 16px 22px 12px; }
 .fc-who { display: grid; min-width: 0; flex: 1; line-height: 1.35; }
 .fc-who b { font-size: 15px; }
@@ -1010,7 +1012,7 @@ button.rm { cursor: pointer; }
 .fc-teams { display: inline-flex; gap: 4px; flex: none; }
 .fc-team { flex: none; height: 21px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 700; background: color-mix(in srgb, var(--tc) 13%, #fff); color: color-mix(in srgb, var(--tc) 52%, #191F28); }
 .fc-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 10px 22px 12px; border-top: 1px solid var(--line-3); font-size: 13px; color: var(--muted); }
-.fc-fin .fc-foot { border-top-color: #D3EBDE; }
+.fc-fin .fc-foot { border-top-color: color-mix(in srgb, var(--fc) 18%, #fff); }
 .fc-talk-btn { display: inline-flex; align-items: center; gap: 5px; height: 32px; margin-left: -8px; padding: 0 9px; border: 0; border-radius: 9px; background: none; color: var(--fg-2); font-size: 13px; font-weight: 600; transition: background .15s; }
 .fc-talk-btn:hover, .fc-talk-btn[aria-expanded="true"] { background: var(--fill); }
 .fc-foot > span { display: inline-flex; align-items: center; gap: 5px; }
@@ -1051,6 +1053,7 @@ li.fc:hover { border-color: #D5DAE0; box-shadow: none; }
 .fc-thumbs { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font-size: 13px; }
 .fc-round { margin-right: 3px; font-weight: 600; color: #17804F; white-space: nowrap; }
 .fc-thumbs:hover .fc-round { text-decoration: underline; }
+.fc-fin .fc-round { color: var(--fci); } /* 완료 카드는 팀 색 (12-10) */
 .fc-th { position: relative; width: 54px; height: 40px; border-radius: 8px; overflow: hidden; background: var(--fill); box-shadow: inset 0 0 0 1px var(--line-2); }
 .fc-th img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .fc-more { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(25, 31, 40, .45); color: #fff; font-size: 12.5px; font-weight: 700; }
@@ -1776,18 +1779,22 @@ a.af-name:hover { color: var(--brand-ink); text-decoration: underline; }
 .feed-teams button[aria-pressed="true"] .tdot { box-shadow: 0 0 0 2px rgba(255, 255, 255, .7); }
 
 /* ── 사용 방법 창 (처음 한 번 · '?') ── */
-.gm { width: min(860px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; padding-bottom: 18px; background: #fff; border-radius: var(--r-xl); box-shadow: var(--shadow-pop); outline: none; animation: drawer-in .18s cubic-bezier(.22, .61, .36, 1); }
+/* 12-10 동료 피드백 "장마다 그림 높이가 다름 → 2장 기준으로 고정": 가운데 맞춤이면 글 줄 수 · 첫 장 안내 · 마지막 장 예시만큼 그림이 밀려서,
+   창 위치를 2장(설명 두 줄 · 안내 · 예시 없음) 높이 --gm-base(= 그림 칸 + 나머지 274px, 폰 317px — 시험 ui-1210c 가 잼)로 한 번 정하고 위에 붙임 — 더 긴 장은 아래로만 늘어남 */
+.gm-bg { align-items: flex-start; }
+.gm { --h: min(430px, 46vh); --gm-base: calc(var(--h) + 274px); --gm-top: max(0px, calc((100vh - 32px - var(--gm-base)) / 2)); margin-top: var(--gm-top);
+  width: min(860px, 100%); max-height: calc(100vh - 32px - var(--gm-top)); overflow-y: auto; padding-bottom: 18px; background: #fff; border-radius: var(--r-xl); box-shadow: var(--shadow-pop); outline: none; animation: drawer-in .18s cubic-bezier(.22, .61, .36, 1); }
 .gm-top { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 24px; }
 .gm-top > b { margin-right: auto; font-size: 17px; font-weight: 700; }
 .gm-top .seg button { padding: 6px 14px; font-size: 13.5px; }
 /* 그림은 잘리지 않게 통째로 — 높이는 --h 로 못 박음(그리드 안 % 높이는 안 먹음) */
-.gm-shot { --h: min(430px, 46vh); display: grid; place-items: center; height: var(--h); margin: 0 24px; border-radius: var(--r-l); background: var(--fill); overflow: hidden; }
+.gm-shot { display: grid; place-items: center; height: var(--h); margin: 0 24px; border-radius: var(--r-l); background: var(--fill); overflow: hidden; }
 .gm-shot img { display: block; max-width: 100%; max-height: var(--h); animation: fade-in .18s ease-out; }
-.gm-text { min-height: 124px; padding: 18px 26px 4px; }
+.gm-text { min-height: 128px; padding: 18px 26px 4px; } /* 설명 두 줄까지 같은 높이 — 버튼 자리도 장마다 같게 */
 .gm-n { font-size: 13px; font-weight: 700; color: var(--brand-ink); }
 .gm-text h3 { margin: 2px 0 6px; font-size: 21px; font-weight: 700; letter-spacing: -0.025em; }
 .gm-text p { margin: 0; font-size: 15px; line-height: 1.65; color: var(--fg-2); white-space: pre-line; }
-.gm-ex { display: grid; gap: 6px; margin: 6px 24px 0; padding: 14px; border-radius: var(--r-l); background: var(--fill-2); }
+.gm-ex { display: grid; gap: 6px; margin: 14px 24px 0; padding: 14px; border-radius: var(--r-l); background: var(--fill-2); }
 .gm-ex-h { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 700; color: var(--fg-2); }
 .gm-ex-h .ico { color: var(--brand); }
 .gm-ex button { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 9px 12px; border: 0; border-radius: 10px; background: #fff; text-align: left; transition: background .15s; }
@@ -1804,8 +1811,9 @@ a.af-name:hover { color: var(--brand-ink); text-decoration: underline; }
 .gm-tip { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px; margin: 14px 24px 0; padding-top: 12px; border-top: 1px solid var(--line-3); font-size: 13px; color: var(--faint); }
 @media (max-width: 640px) {
   .gm-top { padding-left: 18px; flex-wrap: wrap; }
-  .gm-shot { --h: 34vh; margin: 0 14px; }
-  .gm-text { padding: 14px 18px 4px; }
+  .gm { --h: min(34vh, calc((100vw - 60px) / 1.888)); --gm-base: calc(var(--h) + 317px); } /* 그림 칸 = 그림 비율(1.888) 그대로 — 회색 여백 없이 */
+  .gm-shot { margin: 0 14px; }
+  .gm-text { min-height: 178px; padding: 14px 18px 4px; } /* 폰은 설명이 네 줄까지 */
   .gm-text h3 { font-size: 19px; }
   .gm-ex { margin: 6px 14px 0; }
   .gm-ex button { flex-wrap: wrap; }
@@ -1924,15 +1932,22 @@ a.af-name:hover { color: var(--brand-ink); text-decoration: underline; }
 .wc { display: grid; gap: 14px; min-width: 0; padding: 14px 16px 16px; background: #fff; border: 1px solid var(--line); border-radius: var(--r-l); }
 .stg { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
 .stg-steps { flex: 1 1 420px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 14px; background: var(--fill-2); }
-.stg-stop { display: flex; gap: 4px; padding: 4px 0; }
+/* 12-10 동료 피드백: 보류 · 취소 = 작은 버튼 하나 · 존재감 없게 (자주 안 씀) */
+.stg-stop { display: flex; align-items: center; margin-left: auto; }
 .stg button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 44px; padding: 0 6px; border: 1.5px solid transparent; border-radius: 11px; background: transparent; font-size: 14.5px; font-weight: 600; color: var(--faint); white-space: nowrap; transition: background .15s, color .15s; }
 .stg button:hover:not(:disabled):not(.now) { background: #fff; color: var(--fg-2); box-shadow: 0 1px 3px rgba(25, 31, 40, .1); }
-.stg-stop button:hover:not(:disabled):not(.now) { background: var(--fill); box-shadow: none; }
-.stg-stop button { padding: 0 12px; font-size: 13.5px; }
+.stg-stop button { gap: 4px; height: 30px; padding: 0 8px; border-width: 1px; border-radius: 8px; font-size: 12.5px; font-weight: 500; color: var(--faint); }
+.stg-stop button:hover:not(:disabled) { background: var(--fill); box-shadow: none; color: var(--fg-2); }
+.stg-stop button.now { font-weight: 600; cursor: pointer; }
+.stg-stop button[aria-expanded="true"] { background: var(--fill); color: var(--fg-2); }
 .stg-steps button.past { color: var(--muted); }
 .stg-steps button.past .ico { color: color-mix(in srgb, var(--ci, var(--c)) 70%, #fff); }
 .stg-steps button.was { border: 1.5px dashed var(--faint-2); color: var(--fg-2); }
 .stg button.now { border-color: var(--c); background: color-mix(in srgb, var(--c) 15%, #fff); color: var(--ci, color-mix(in srgb, var(--c) 64%, #10151C)); font-weight: 700; cursor: default; }
+/* 골라 둔 상태 (저장 전) — 점선 테두리 · 지금 상태는 연하게 */
+.stg-steps button.pick { border: 1.5px dashed var(--c); background: #fff; color: var(--ci, color-mix(in srgb, var(--c) 64%, #10151C)); font-weight: 700; box-shadow: 0 1px 3px rgba(25, 31, 40, .1); }
+.stg-steps:has(.pick) button.now { background: color-mix(in srgb, var(--c) 7%, #fff); border-color: color-mix(in srgb, var(--c) 45%, #fff); font-weight: 600; cursor: pointer; }
+.stg-steps button.pick::before, .stg-steps button.pick + button::before { display: none; }
 /* 칸 사이 › — 순서가 있다는 표시 */
 .stg-steps button + button::before { content: ""; position: absolute; left: -6px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border: solid var(--faint-2); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); pointer-events: none; }
 .stg-steps button.now::before, .stg-steps button.now + button::before, .stg-steps button.was::before, .stg-steps button.was + button::before { display: none; }
@@ -1941,7 +1956,22 @@ a.af-name:hover { color: var(--brand-ink); text-decoration: underline; }
 .stg-why label small { margin-left: 6px; font-weight: 500; font-size: 12.5px; color: var(--faint); }
 .stg-why textarea { min-height: 64px; background: #fff; }
 .stg-why-btns { display: flex; justify-content: flex-end; gap: 6px; }
+.stg-pick { justify-self: start; }
+.stg-pick button { padding: 5px 14px; font-size: 13px; }
+.stg-pick button:disabled { color: var(--faint-2); }
 .wc .ns { margin: 0; }
+/* 협업 요청의 팀 탭 (12-10 사용자: 상태 칸 위에 [디자인] [개발] — "2명의 협업이 들어갔을 때 그런 식으로") — 업무 처리 칸 · 지금 상황 맨 위
+   고른 팀 = 팀 색 테두리 + 연한 팀 색 면, 옆에 그 팀 상태(상태 색 글자). 할 일이 있는 팀엔 점 */
+.trk-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.trk-tabs button { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 16px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink-2, #4E5968); font: inherit; font-size: 15px; cursor: pointer; }
+.trk-tabs button b { font-weight: 700; }
+.trk-tabs button:hover { border-color: color-mix(in srgb, var(--tc) 45%, #fff); }
+.trk-tabs button[aria-selected='true'] { border-color: var(--tc); background: color-mix(in srgb, var(--tc) 9%, #fff); color: color-mix(in srgb, var(--tc) 52%, #191F28); }
+.trk-tabs button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.trk-st { font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #F2F4F6; color: var(--s-review-ink); }
+.trk-st.st-progress { color: var(--s-progress-ink); } .trk-st.st-check { color: var(--s-check-ink); } .trk-st.st-done { color: var(--s-done-ink); }
+.trk-st.st-hold, .trk-st.st-cancel, .trk-st.st-withdrawn { color: var(--s-hold-ink); }
+.fs-now .trk-tabs { margin-bottom: 2px; }
 .wf { display: grid; gap: 10px; }
 .wf-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .wf-grid.slim { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
@@ -1959,14 +1989,14 @@ a.af-name:hover { color: var(--brand-ink); text-decoration: underline; }
 .wf-note textarea { min-height: 42px; max-height: 160px; padding: 9px 12px; border-radius: 10px; font-size: 14px; line-height: 1.6; field-sizing: content; }
 .wf-save { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 8px 8px 8px 14px; border-radius: var(--r); background: var(--brand-soft); }
 .wf-save span { margin-right: auto; font-size: 13px; font-weight: 600; color: var(--brand-ink); }
+.wf-save span small { margin-left: 8px; font-size: 12.5px; font-weight: 500; color: var(--muted); }
 .wf-save .btn.ghost { color: var(--brand-ink); }
 @media (max-width: 760px) {
   .wc { padding: 12px; }
   .stg-steps { flex-basis: 100%; gap: 2px; }
   .stg-steps button { flex-direction: column; gap: 2px; height: 54px; padding: 0 2px; font-size: 12.5px; }
   .stg-steps button + button::before { left: -4px; width: 5px; height: 5px; }
-  .stg-stop { padding: 0; }
-  .stg-stop button { height: 38px; }
+  .stg-stop button { height: 32px; }
   .wf-grid, .wf-grid.slim { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wf-more { grid-column: 1 / -1; justify-self: start; height: 34px; padding: 0 6px; }
 }
@@ -2011,3 +2041,18 @@ a.af-name:hover { color: var(--brand-ink); text-decoration: underline; }
 @media (max-width: 640px) {
   .cl-sws { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+/* 피드 카드 — 협업 요청(팀마다 따로 진행, 12-10)은 팀마다 진행 4칸 한 줄씩 */
+.fc-trks { display: grid; gap: 10px; }
+.fc-trk { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; align-items: start; }
+.fc-trk-n { justify-self: start; margin-top: -2px; padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 700; background: color-mix(in srgb, var(--tc) 12%, #fff); color: color-mix(in srgb, var(--tc) 52%, #191F28); }
+.fc-trk .pg { gap: 4px; }
+.qc-url { display: grid; gap: 6px; margin-top: 10px; }
+.qc-url > span { font-size: 14px; font-weight: 600; color: var(--fg-2); display: flex; gap: 6px; align-items: baseline; }
+.qc-url > span small { font-weight: 500; color: var(--muted); font-size: 12.5px; }
+.qc-url input { height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: 14.5px; background: #fff; }
+.qc-url input:focus { outline: 2px solid var(--brand); outline-offset: -1px; border-color: transparent; }
+.dl-url { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 14px; color: var(--fg-2); }
+.dl-url > span { font-weight: 600; }
+.dl-url a { color: var(--brand-ink); word-break: break-all; }
+.dl-url b { font-weight: 500; word-break: break-all; }

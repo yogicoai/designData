@@ -31,12 +31,12 @@ export function useResults(r, on = true) {
   const load = useCallback(async () => {
     const my = ++seq.current;
     try {
-      const j = await api(`/api/requests/${r.id}/results`);
+      const j = await api(`/api/requests/${r.id}/results${r.track ? `?track=${encodeURIComponent(r.track)}` : ''}`); // 협업 요청의 함께하는 팀 (12-10)
       if (my === seq.current) { setData(j); setErr(''); }
     } catch (e) {
       if (my === seq.current) setErr(e?.message || '파일 목록을 불러오지 못했어요.');
     }
-  }, [r.id]);
+  }, [r.id, r.track]);
   useEffect(() => { if (on) load(); }, [load, on, r.results?.at, r.sent?.at, r.revs?.at]);
   return { data, err, load };
 }
@@ -250,7 +250,7 @@ export default function Delivery({ r, s, me, act, res, toast, onZoom, refresh, a
     for (const f of ok) {
       const say = (pct) => setUpBusy(`${josa(roundTitle(upN, r), '로')} 올리는 중… ${done + 1}/${ok.length} · ${f.name}${pct > 0 ? ` · ${pct}%` : ''}`);
       say(0);
-      try { await uploadResult(r.id, upN, f, { onProgress: say }); done++; } catch (e) { toast(`${f.name}: ${e?.message || '올리지 못했어요.'}`); }
+      try { await uploadResult(r.id, upN, f, { onProgress: say, track: r.track || '' }); done++; } catch (e) { toast(`${f.name}: ${e?.message || '올리지 못했어요.'}`); }
     }
     setUpBusy('');
     await after();

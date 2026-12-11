@@ -39,7 +39,7 @@ export const POST = handle(async (req, { params }) => {
     $set: { rs: to, rsAt: now, ...(to === 'done' ? { rsRound: round } : {}) },
     $push: { stateLog: { to, by: session.uid, byName: session.label, at: now, ...(round ? { round } : {}) } },
   });
-  const revs = await recountRevs(db, id);
+  const revs = await recountRevs(db, id, p.track || '');
   const ev = await logEvent(db, id, 'rev_state', session, { n: p.n, from: cur, to, ...(round ? { round } : {}), text: clip(p.text, 60) });
   const label = revLabel(to) + (round ? ` (${round}차본)` : '');
   const toWho = to === 'ok' ? await staffIds(db, teamsOf(r)) : [p.by, r.ownerId];

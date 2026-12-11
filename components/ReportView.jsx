@@ -16,6 +16,10 @@ import { Icon } from './ui';
 import { api } from '@/lib/client/api';
 import { fmt, fmtKst } from '@/lib/shared/dates';
 import { DEPTS, TEAMS, SMAP, LEAD } from '@/lib/shared/constants';
+import { leadOf } from '@/lib/shared/forms';
+/* 기본 작업 기간보다 짧게 들어온 요청 — 팀 양식마다(VMD 프로젝트 10영업일, 그 밖엔 5 — 12-11) */
+const isShort = (x) => x.lead != null && x.lead < leadOf(x);
+const LEAD_NOTE = '기본 작업 기간 = 영업일 5일 (VMD 프로젝트 요청은 10일)';
 import { catLabel } from '@/lib/shared/posts';
 import { revLabel } from '@/lib/shared/revs';
 
@@ -108,7 +112,7 @@ export default function ReportView({ onOpen }) {
     open: list.filter((x) => ['review', 'progress', 'hold'].includes(x.s)).length,
     done: list.filter((x) => x.s === 'done').length,
     lead: avg(list.map((x) => x.lead)),
-    short: list.filter((x) => x.lead != null && x.lead < LEAD).length,
+    short: list.filter(isShort).length,
     first: avg(list.map((x) => x.first?.days)),
     firstLeft: avg(list.map((x) => x.first?.left)),
     revs: revsAll.length,
@@ -123,7 +127,7 @@ export default function ReportView({ onOpen }) {
   /* 부서별 */
   const byDept = deptList.map((d) => {
     const xs = list.filter((x) => x.dept === d);
-    return { label: d, n: xs.length, staff: avg(xs.map((x) => x.turns.staff)) || 0, req: avg(xs.map((x) => x.turns.req)) || 0, lead: avg(xs.map((x) => x.lead)), short: xs.filter((x) => x.lead != null && x.lead < LEAD).length, revs: xs.reduce((s, x) => s + x.revs.length, 0), edits: xs.reduce((s, x) => s + ownEdits(x).length, 0), editsLate: xs.reduce((s, x) => s + ownEdits(x).filter((e) => e.afterStart).length, 0), planLeft: avg(xs.map((x) => x.plan.left)), planSent: avg(xs.map((x) => x.plan.sent?.days)) };
+    return { label: d, n: xs.length, staff: avg(xs.map((x) => x.turns.staff)) || 0, req: avg(xs.map((x) => x.turns.req)) || 0, lead: avg(xs.map((x) => x.lead)), short: xs.filter(isShort).length, revs: xs.reduce((s, x) => s + x.revs.length, 0), edits: xs.reduce((s, x) => s + ownEdits(x).length, 0), editsLate: xs.reduce((s, x) => s + ownEdits(x).filter((e) => e.afterStart).length, 0), planLeft: avg(xs.map((x) => x.plan.left)), planSent: avg(xs.map((x) => x.plan.sent?.days)) };
   }).filter((g) => g.n);
   const maxTurn = Math.max(1, ...byDept.map((g) => g.staff + g.req));
   const maxLead = Math.max(LEAD + 1, ...byDept.map((g) => Math.max(g.lead || 0, g.planLeft || 0)));
@@ -152,7 +156,7 @@ export default function ReportView({ onOpen }) {
         n: p.xs.length,
         lead: avg(p.xs.map((x) => x.lead)),
         planLeft: avg(p.xs.map((x) => x.plan.left)),
-        short: p.xs.filter((x) => x.lead != null && x.lead < LEAD).length,
+        short: p.xs.filter(isShort).length,
         revs: revs.length,
         revLeft: avg(revs.map((r) => r.left)),
         infos: p.xs.reduce((s, x) => s + x.infos.length, 0),
@@ -272,7 +276,7 @@ export default function ReportView({ onOpen }) {
           {/* 숫자 */}
           <div className="rp-tiles">
             <div className="rp-tile"><span className="k">요청</span><b className="v mono">{st.n}<small>건</small></b><span className="s">진행 {st.open} · 완료 {st.done}</span></div>
-            <div className="rp-tile"><span className="k">작업 기간 (요청일 → 라이브)</span><b className="v mono">{one(st.lead)}<small>영업일</small></b><span className="s">{LEAD}영업일 미만으로 들어온 요청 {st.short}건</span></div>
+            <div className="rp-tile"><span className="k">작업 기간 (요청일 → 라이브)</span><b className="v mono">{one(st.lead)}<small>영업일</small></b><span className="s" title={LEAD_NOTE}>기본 작업 기간보다 짧게 들어온 요청 {st.short}건</span></div>
             <div className="rp-tile"><span className="k">첫 시안까지</span><b className="v mono">{one(st.first)}<small>영업일</small></b><span className="s">{[st.firstLeft == null ? '아직 첫 시안 없음' : `평균 라이브 ${one(st.firstLeft)}영업일 전에 공유`, st.edits && st.planSent != null ? `최종 기획 → 시안 평균 ${one(st.planSent)}영업일` : ''].filter(Boolean).join(' · ')}</span></div>
             <div className="rp-tile"><span className="k">수정 요청</span><b className="v mono">{st.revs}<small>건</small></b><span className="s">요청당 {one(st.n ? st.revs / st.n : 0)}건 · 라이브 2영업일 안 {st.lateRevs}건</span></div>
             <div className="rp-tile"><span className="k">요청서 수정</span><b className="v mono">{st.edits}<small>번</small></b><span className="s">{[st.edits ? `작업 시작 뒤 ${st.editsLate}번` : '접수한 요청서 그대로', st.planLeft != null ? `최종 기획 → 라이브 평균 ${one(st.planLeft)}영업일` : ''].filter(Boolean).join(' · ')}</span></div>
@@ -312,10 +316,10 @@ export default function ReportView({ onOpen }) {
                   <span><i style={{ background: C_EDIT }} />최종 기획부터</span>
                 </div>
               </div>
-              <p className="rp-note">{`점선 = 기본 작업 기간 ${LEAD}영업일\n최종 기획 = 요청자가 기획 내용을 마지막으로 고친 날 (안 고쳤으면 요청일)`}</p>
+              <p className="rp-note">{`점선 = 기본 작업 기간 ${LEAD}영업일 (VMD 프로젝트 요청은 10영업일)\n최종 기획 = 요청자가 기획 내용을 마지막으로 고친 날 (안 고쳤으면 요청일)`}</p>
               <div className="rp-bars">
                 {byDept.map((g) => (
-                  <div className="rp-bar" key={g.label} {...tipProps([{ t: `${g.label} · ${g.n}건`, b: true }, { c: C_ONE, t: `요청일 → 라이브 평균 ${one(g.lead)}영업일` }, { c: C_EDIT, t: `최종 기획 → 라이브 평균 ${one(g.planLeft)}영업일` }, { t: `${LEAD}영업일 미만 ${g.short}건` }])}>
+                  <div className="rp-bar" key={g.label} {...tipProps([{ t: `${g.label} · ${g.n}건`, b: true }, { c: C_ONE, t: `요청일 → 라이브 평균 ${one(g.lead)}영업일` }, { c: C_EDIT, t: `최종 기획 → 라이브 평균 ${one(g.planLeft)}영업일` }, { t: `기본 기간보다 짧음 ${g.short}건` }])}>
                     <span className="rp-bl">{g.label}<small className="mono">{g.n}건</small></span>
                     <span className="rp-pair">
                       <em className="rp-ref" style={{ left: `calc((100% - 52px) * ${LEAD / maxLead})` }} aria-hidden="true" />
@@ -397,7 +401,7 @@ export default function ReportView({ onOpen }) {
             <summary>부서별 숫자를 표로 보기</summary>
             <div className="rp-tw">
               <table className="rp-t">
-                <thead><tr><th>부서</th><th>요청</th><th>작업 기간 평균</th><th>{LEAD}영업일 미만</th><th>요청서 수정</th><th>작업 시작 뒤</th><th>최종 기획 → 라이브 평균</th><th>최종 기획 → 시안 평균</th><th>수정 요청</th><th>담당 팀 작업</th><th>요청자 확인 · 회신</th></tr></thead>
+                <thead><tr><th>부서</th><th>요청</th><th>작업 기간 평균</th><th title={LEAD_NOTE}>기본 기간보다 짧음</th><th>요청서 수정</th><th>작업 시작 뒤</th><th>최종 기획 → 라이브 평균</th><th>최종 기획 → 시안 평균</th><th>수정 요청</th><th>담당 팀 작업</th><th>요청자 확인 · 회신</th></tr></thead>
                 <tbody>{byDept.map((g) => <tr key={g.label}><td>{g.label}</td><td className="mono">{g.n}</td><td className="mono">{one(g.lead)}</td><td className="mono">{g.short}</td><td className="mono">{g.edits}</td><td className="mono">{g.editsLate}</td><td className="mono">{one(g.planLeft)}</td><td className="mono">{one(g.planSent)}</td><td className="mono">{g.revs}</td><td className="mono">{one(g.staff)}</td><td className="mono">{one(g.req)}</td></tr>)}</tbody>
               </table>
             </div>
@@ -495,7 +499,7 @@ export default function ReportView({ onOpen }) {
             <div className="rp-tw">
               <table className="rp-t">
                 <thead>
-                  <tr><th>요청자</th><th>요청</th><th>작업 기간 평균</th><th>{LEAD}영업일 미만</th><th>요청서 수정</th><th>수정 요청</th><th>수정 요청 때 남은 기간</th><th>자료 전달</th><th>확인 · 회신 평균</th><th>기획 문서 · 링크</th><th>확인 대기</th></tr>
+                  <tr><th>요청자</th><th>요청</th><th>작업 기간 평균</th><th title={LEAD_NOTE}>기본 기간보다 짧음</th><th>요청서 수정</th><th>수정 요청</th><th>수정 요청 때 남은 기간</th><th>자료 전달</th><th>확인 · 회신 평균</th><th>기획 문서 · 링크</th><th>확인 대기</th></tr>
                 </thead>
                 <tbody>
                   {people.map((p) => (

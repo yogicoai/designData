@@ -74,7 +74,7 @@ export const DELETE = handle(async (req, { params }) => {
     await posts.updateOne({ _id: p.follows, rs: 'again' }, { $set: { rs: 'done', rsAt: now }, $pull: { stateLog: { next: pid } } });
     await db.collection('events').updateMany({ rid: id, type: 'rev_state', 'data.to': 'again', 'data.next': p.n }, { $set: { hidden: true, hiddenAt: now } });
   }
-  if (!p.depth && p.rev) await recountRevs(db, id);
+  if (!p.depth && p.rev) await recountRevs(db, id, p.track || '');
   await recountPosts(db, id);
   after(() => writeRequestDoc(db, id));
   return json(session, { ok: true, removed: 1 + kids.length });

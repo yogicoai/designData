@@ -7,7 +7,15 @@ import { useState } from 'react';
 import { Icon, stageVars } from './ui';
 import RequestRow, { RowHead } from './RequestRow';
 import { STAGES, TEAMS, stageGroup, teamColor } from '@/lib/shared/constants';
-import { isOpenStatus } from '@/lib/shared/model';
+import { isOpenStatus, statusOf, stageOf, liveOf, startOf, assigneeOf } from '@/lib/shared/model';
+import { isSplit, trackR, trackRv } from '@/lib/shared/track';
+
+/* 협업 요청(팀마다 따로 · 12-10)은 우리 팀 쪽 상태 · 일정 · 담당으로 묶음 — 디자인이 끝났어도 개발 담당에겐 '진행' */
+const ownView = (x, t) => {
+  if (!t || !isSplit(x.r) || !(x.teams || []).includes(t)) return x;
+  const r = trackR(x.r, t), rv = trackRv(x.r, x.rv, t);
+  return { ...x, s: statusOf(r, rv), st: stageOf(r, rv), live: liveOf(r, rv) || x.live, start: startOf(r, rv), who: assigneeOf(r, rv) };
+};
 
 /* 나에게 온 업무: 우리 팀이 받은 요청(함께하는 팀 포함) + 담당자가 나인 요청. 마스터는 전부 */
 export const toMe = (x, me) => me.staff === '전체' || (x.teams || []).includes(me.staff) || (!!x.who && x.who === me.name);
@@ -20,7 +28,7 @@ const byRecent = (a, b) => (b.r.updatedAt || b.r.createdAt || '').localeCompare(
 export default function MyWorkView({ rows, me, loaded, onOpen }) {
   const [pick, setPick] = useState(''); // '' = 지금 할 일(끝나지 않은 것)
   const [team, setTeam] = useState(''); // 마스터만 고름
-  const mine = rows.filter((x) => toMe(x, me) && (!team || (x.teams || []).includes(team)));
+  const mine = rows.filter((x) => toMe(x, me) && (!team || (x.teams || []).includes(team))).map((x) => ownView(x, team || (me.staff !== '전체' ? me.staff : '')));
   const groups = STAGES.map((s) => ({ ...s, list: mine.filter((x) => stageGroup(x.st) === s.k).sort(s.k === 'done' || s.k === 'hold' ? byRecent : byLive) }));
   const shown = groups.filter((g) => (pick ? g.k === pick : g.k !== 'done' && g.k !== 'hold')).filter((g) => g.list.length);
   const rest = groups.filter((g) => !pick && (g.k === 'done' || g.k === 'hold') && g.list.length);

@@ -12,13 +12,13 @@ import RichEditor from './RichEditor';
 import { Icon, RefImg } from './ui';
 import { api, deleteFile } from '@/lib/client/api';
 import { store, DRAFT_KEY, draftKey } from '@/lib/client/store';
-import { DEPTS, LEAD, MAX_IMG, MAX_TEAMS, TEAM_MAP, fileIdsIn, teamsOf, dropOldTpl } from '@/lib/shared/constants';
+import { DEPTS, MAX_IMG, MAX_TEAMS, TEAM_MAP, fileIdsIn, teamsOf, dropOldTpl } from '@/lib/shared/constants';
 import { MAX_FILES, isImageFile } from '@/lib/shared/files';
 import { useAttach, attachOf, droppedFiles, busyText, FileRows } from './Attach';
 import TeamPicker from './TeamPicker';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
 import { chList } from '@/lib/shared/model';
-import { formOf, heroText, chKind, chEtc, copyFields, copyJoin, COPY_ETC, copyOn, copyReq, copyMiss, hasDev, needsDev, chipApps, cleanChips, PAGE_URL, urlForm, urlFormReq } from '@/lib/shared/forms';
+import { formOf, sameCopy, typeOk, chipList, PAPER_SIZES, FIXED_SIZE, heroText, chKind, chEtc, copyFields, copyJoin, COPY_ETC, copyOn, copyReq, copyMiss, hasDev, needsDev, chipApps, cleanChips, PAGE_URL, urlForm, urlFormReq } from '@/lib/shared/forms';
 import { josa } from '@/lib/shared/josa';
 import { bizDays, todayStr, fmt, pad } from '@/lib/shared/dates';
 
@@ -58,7 +58,7 @@ function problems({ f, items, cp, cpLoose, hasPlan, cfg, showEtc, orig, teams })
   if (!f.dept) bad['f-dept'] = '부서를 골라 주세요.';
   if (!t('name')) bad['f-name'] = showEtc ? '이름과 직급을 적어 주세요.' : '요청자를 골라 주세요.';
   if (!t('title')) bad['f-title'] = '프로젝트 이름을 적어 주세요.';
-  if (!f.type) bad['f-type'] = '요청 유형을 하나 골라 주세요.';
+  if (!f.type || !typeOk(cfg, f.type, orig)) bad['f-type'] = '요청 유형을 하나 골라 주세요.';
   else if (needsDev(cfg, f.type) && !hasDev(teams)) bad['f-type'] = '개발자를 협업에 추가해 주세요.'; // 프로모션 페이지 (12-09)
   if (cfg.place && !t('place')) bad['f-place'] = `${josa(cfg.place.label, '을')} 적어 주세요.`;
   if (cfg.chips && f.channels.includes('기타') && !t('channelEtc')) bad['f-channel-etc'] = `기타 ${cfg.chips.label} 이름을 적어 주세요.`;
@@ -80,7 +80,7 @@ function problems({ f, items, cp, cpLoose, hasPlan, cfg, showEtc, orig, teams })
   else if (moved && f.live < todayStr()) bad['f-live'] = '오늘 이후 날짜를 골라 주세요.';
   if (f.draft && f.live && f.draft > f.live) bad['f-draft'] = `${josa(cfg.draft.label, '은')} ${cfg.live.short} 날짜보다 앞이어야 해요.`;
   const bn = bizDays(f.live);
-  if (moved && bn != null && bn >= 0 && bn < LEAD && !t('urgent')) bad['f-urgent'] = '촉박한 이유를 적어 주세요.';
+  if (moved && bn != null && bn >= 0 && bn < cfg.lead && !t('urgent')) bad['f-urgent'] = '촉박한 이유를 적어 주세요.';
   return bad;
 }
 
@@ -99,7 +99,7 @@ function fromData(d) {
   f.teams = teamsOf(d); // 두 팀까지 — 먼저 고른 팀(주 팀)의 양식
   f.team = f.teams[0] || '';
   const cfg = formOf(f.team);
-  f.type = cfg.types.includes(d.type) ? d.type : '';
+  f.type = cfg.types.includes(d.type) || cfg.typesOld?.includes(d.type) ? d.type : ''; // 예전 VMD 유형 — 그 요청을 고칠 때만 칩으로 보임 (12-11)
   f.channels = cleanChips(cfg.chips, d.channels); // 예전 값(legacy) · dash 화면 이름도 그대로 (12-10)
   f.meet = !!d.meet;
   f.cp = copyFields(cfg.copy, f.copy); // 저장된 글 → 기획안 고정 칸 (12-09)
@@ -147,7 +147,7 @@ export default function RequestForm({ active, openN, me, roster, editing, seed, 
   const cpShown = cfg.copy ? [...cfg.copy.fields.filter((x) => copyOn(x, teamsOf(f), cp, f.type)), ...(cp.etc || cpInit.etc ? [COPY_ETC] : [])] : []; // '개발팀에 맡길 일'은 개발이 함께할 때만 · 쿠폰 번호 · 이벤트페이지 노출상품 URL 은 프로모션 페이지일 때만
   const cpHas = Object.values(cp).some((v) => String(v || '').trim());
   const cpSame = copyJoin(cfg.copy, cp) === copyJoin(cfg.copy, cpInit); // 기획안 칸을 안 건드림(불러온 그대로)
-  const cpLoose = !!editing && formOf(editing.orig.team).copy === cfg.copy && cpSame; // 고치기 · 같은 양식 · 칸 그대로일 때만 필수 칸을 안 물음
+  const cpLoose = !!editing && sameCopy(formOf(editing.orig.team).copy, cfg.copy) && cpSame; // 고치기 · 같은 양식 · 칸 그대로일 때만 필수 칸을 안 물음
   const src = (cfg.copy && cfg.source) || null; // 기획안 · 원본 자료 칸(디자인 · VMD, 12-09) — 개발은 예전처럼 참고 자료 안에 링크 · 파일
   // 고른 팀 목록 — 예전 임시저장·화면 상태엔 teams 가 없을 수 있어 team 으로 채움 (12-02: 고치는 중 열려 있던 화면이 멈춘 적 있음)
   const fTeams = teamsOf(f);
@@ -355,7 +355,9 @@ export default function RequestForm({ active, openN, me, roster, editing, seed, 
     return <button key={k} type="button" className={on ? 'on' : ''} aria-pressed={on} onClick={() => toggleItem(k)}>{on ? '✓ ' : '+ '}{label}</button>;
   };
   /* 노출 채널별 줄 — 기본 정보에서 고른 순서가 아니라 채널 목록 순서로 */
-  const pickChs = cfg.byChannel && cfg.chips ? cfg.chips.options.filter((c) => f.channels.includes(c)) : [];
+  // VMD 단독은 채널을 안 골라도 '오프라인 매장' 줄이 늘 보임 (chips.always — 12-11)
+  const chAlways = cfg.chips?.always && fTeams.length === 1 ? cfg.chips.always : [];
+  const pickChs = cfg.byChannel && cfg.chips ? cfg.chips.options.filter((c) => f.channels.includes(c) || chAlways.includes(c)) : [];
   /* 대상 시스템 → dash 화면 · 앱 (개발, 12-10) — 사내 도구 · 앱 개발을 골랐을 때만 */
   const appList = chipApps(cfg.chips);
   const appsOn = !!cfg.chips?.apps && f.channels.some((c) => cfg.chips.apps.for.includes(c));
@@ -363,12 +365,32 @@ export default function RequestForm({ active, openN, me, roster, editing, seed, 
   const chName = (c) => (c === '기타' && f.channelEtc.trim() ? `기타 (${f.channelEtc.trim()})` : c);
   /* 종류 고르기 목록 — 채널별로 묶어서 */
   const kindGroups = [];
-  for (const x of cfg.kinds) {
+  const chVis = cfg.chips ? chipList(cfg.chips, fTeams) : [];
+  for (const x of cfg.kinds.filter((k) => !k.legacy && (!k.ch || chVis.includes(k.ch) || f.channels.includes(k.ch) || items.some((it) => it.kind === k.k)))) { // VMD 단독이면 온라인 채널 산출물은 목록에서 뺌 (12-11) // legacy = 예전 요청 값만 (12-11 VMD '인쇄물(POP·리플렛)')
     const g = x.ch || '그 밖의 산출물';
     const last = kindGroups[kindGroups.length - 1];
     if (last && last[0] === g) last[1].push(x); else kindGroups.push([g, [x]]);
   }
   const setItem = (key, patch) => setItems((c) => c.map((x) => (x._k === key ? { ...x, ...patch } : x)));
+  /* 규격 칸 (12-11 VMD) — 인쇄물(paper)은 A5 ~ A2 · 단면/양면에서 고르기(목록에 없으면 [직접 입력] → 글 칸), 전사 프로모션 POP(fixed)는 매장별 고정이라 잠금 */
+  function sizeCell(it, i) {
+    const kd = cfg.kmap[it.kind];
+    const lbl = `${i + 1}번 ${cfg.items.size}`;
+    if (kd?.fixed) return <input type="text" className="sz" disabled aria-label={lbl} value={FIXED_SIZE} title="매장별 발주 규격 · 수량이 정해져 있어요" />;
+    if (kd?.paper && !it.szFree && (!it.size || PAPER_SIZES.includes(it.size))) {
+      return (
+        <select className="sz" aria-label={lbl} value={it.size || ''} onChange={(e) => {
+          if (e.target.value === '*') { setItem(it._k, { szFree: true, size: '' }); setTimeout(() => document.getElementById('it-sz-' + it._k)?.focus(), 0); }
+          else setItem(it._k, { size: e.target.value });
+        }}>
+          <option value="">규격 선택</option>
+          {PAPER_SIZES.map((x) => <option key={x} value={x}>{x}</option>)}
+          <option value="*">직접 입력</option>
+        </select>
+      );
+    }
+    return <input type="text" id={'it-sz-' + it._k} className="sz" placeholder={cfg.items.size} aria-label={lbl} value={it.size || ''} onChange={(e) => setItem(it._k, { size: e.target.value })} />;
+  }
   const total = items.reduce((s, x) => s + (Number(x.qty) || 0), 0);
 
   /* ---------- 첨부 ---------- */
@@ -402,6 +424,7 @@ export default function RequestForm({ active, openN, me, roster, editing, seed, 
 
   /* ---------- 일정 안내 ---------- */
   const n = bizDays(f.live);
+  const LEAD = cfg.lead; // 기본 작업 기간 — VMD 10영업일 (12-11)
   const tight = n != null && n < LEAD;
   const L = cfg.live.short;
   const leadText = n == null
@@ -642,7 +665,7 @@ export default function RequestForm({ active, openN, me, roster, editing, seed, 
             {F({ id: 'f-type', cls: 'full', noErr: needsDev(cfg, f.type) && !hasDev(fTeams), children: (<>
               <span className="lbl">요청 유형<span className="req">*</span></span>
               <div className="chips" id="f-type" role="radiogroup" aria-label="요청 유형" tabIndex={-1}>
-                {cfg.types.map((t, i) => (
+                {[...cfg.types, ...(f.type && !cfg.types.includes(f.type) && editing?.orig?.type === f.type ? [f.type] : [])].map((t, i) => (
                   <label key={t}><input type="radio" name="type" value={t} id={'f-type-' + i} checked={f.type === t} onChange={() => set('type', t)} /><span>{t}</span></label>
                 ))}
               </div>
@@ -659,7 +682,8 @@ export default function RequestForm({ active, openN, me, roster, editing, seed, 
               <span className="lbl">{cfg.chips.label}</span>
               <div className="chips" id="f-channel" aria-label={cfg.chips.label}>
                 {/* 예전 값(legacy — 12-10 뺀 '스마트스토어·외부몰' 등)은 고른 요청에서만 보임 */}
-                {[...cfg.chips.options, ...(cfg.chips.legacy || []).filter((t) => f.channels.includes(t))].map((t, i) => (
+                {/* VMD 단독이면 매장 쪽 채널만(chipList — 12-11), 이미 고른 다른 채널은 그대로 보임 */}
+                {[...chipList(cfg.chips, fTeams), ...[...cfg.chips.options, ...(cfg.chips.legacy || [])].filter((t) => f.channels.includes(t) && !chipList(cfg.chips, fTeams).includes(t))].map((t, i) => (
                   <label key={t}><input type="checkbox" name="channel" value={t} id={'f-ch-' + i} checked={f.channels.includes(t)} onChange={(e) => {
                     const on = e.target.checked;
                     setF((c) => ({ ...c, channels: cleanChips(cfg.chips, on ? [...c.channels, t] : c.channels.filter((x) => x !== t)) }));
@@ -739,7 +763,9 @@ export default function RequestForm({ active, openN, me, roster, editing, seed, 
                         <select id={'it-kind-' + it._k} className="k" aria-label={`${i + 1}번 종류`} value={it.kind} onChange={(e) => {
                           const kind = e.target.value;
                           const was = cfg.kmap[it.kind]?.size || '';
-                          setItem(it._k, { kind, ...(!it.size || it.size === was ? { size: cfg.kmap[kind]?.size || '' } : {}) });
+                          const nk = cfg.kmap[kind];
+                          // 전사 프로모션 POP = 매장별 고정 규격 · 수량 (12-11 VMD)
+                          setItem(it._k, nk?.fixed ? { kind, size: FIXED_SIZE, qty: 1, szFree: false } : { kind, szFree: false, ...(!it.size || it.size === was ? { size: nk?.size || '' } : {}) });
                           setErrs({});
                         }}>
                           <option value="">종류 선택</option>
@@ -749,8 +775,8 @@ export default function RequestForm({ active, openN, me, roster, editing, seed, 
                             ? kindGroups.map(([g, xs]) => <optgroup key={g} label={g}>{xs.map((x) => <option key={x.k} value={x.k}>{x.k}</option>)}</optgroup>)
                             : cfg.kinds.map((x) => <option key={x.k} value={x.k}>{x.k}</option>)}
                         </select>
-                        <input type="text" className="sz" placeholder={cfg.items.size} aria-label={`${i + 1}번 ${cfg.items.size}`} value={it.size || ''} onChange={(e) => setItem(it._k, { size: e.target.value })} />
-                        <input type="number" id={'it-qty-' + it._k} className="qty" min="1" max="99" aria-label={`${i + 1}번 수량`} value={it.qty} onChange={(e) => setItem(it._k, { qty: e.target.value === '' ? '' : Math.max(1, parseInt(e.target.value) || 1) })} />
+                        {sizeCell(it, i)}
+                        <input type="number" id={'it-qty-' + it._k} className="qty" disabled={!!cfg.kmap[it.kind]?.fixed} title={cfg.kmap[it.kind]?.fixed ? '매장별로 정해져 있어요' : undefined} min="1" max="9999" aria-label={`${i + 1}번 수량`} value={it.qty} onChange={(e) => setItem(it._k, { qty: e.target.value === '' ? '' : Math.max(1, parseInt(e.target.value) || 1) })} />
                         <input type="text" id={'it-note-' + it._k} className="nt" placeholder={/기타$/.test(it.kind) ? '무엇을 만들지 적어 주세요' : cfg.items.notePh} aria-label={`${i + 1}번 비고`} value={it.note || ''} onChange={(e) => setItem(it._k, { note: e.target.value })} />
                         <button type="button" className="x" aria-label={`${i + 1}번 삭제`} onClick={() => setItems((c) => c.filter((x) => x._k !== it._k))}>✕</button>
                       </div>
@@ -776,7 +802,8 @@ export default function RequestForm({ active, openN, me, roster, editing, seed, 
               <div className="f full" id="cp-field">
                 {/* * 안내 (12-09 사용자: "* 들어간 건 필수 항목이다라는 것도") — 설명 글 보기를 꺼도 늘 보임 */}
                 <div className="f-row"><span className="lbl" id="cp-lbl">{cfg.plan.label}</span>
-                  <span className="cp-reqnote"><span className="req">*</span> 표시는 필수 항목이에요</span></div>
+                  {/* 필수 칸이 없으면(VMD — 12-11) 안 보임 */}
+                  {cpShown.some((x) => copyReq(x, fTeams, f.type)) && <span className="cp-reqnote"><span className="req">*</span> 표시는 필수 항목이에요</span>}</div>
                 <div className="cp-list" role="group" aria-labelledby="cp-lbl">
                   {cpShown.map((x) => {
                     const id = 'cp-' + x.k;
@@ -815,7 +842,7 @@ export default function RequestForm({ active, openN, me, roster, editing, seed, 
                 <span className="hint hint-long">{cfg.copy.hint}</span>
               </div>
             )}
-            {cfg.copy ? [refsPart, planEd] : [planEd, refsPart] /* 키로 자리만 바꿈 — 팀을 바꿔도 편집기 글이 안 날아감 */}
+            {cfg.copy ? [refsPart, <div key="edw" hidden={!!cfg.planMin && !hasPlan}>{planEd}</div>] : [planEd, refsPart] /* 키로 자리만 바꿈 — 팀을 바꿔도 편집기 글이 안 날아감. VMD(planMin — 12-11)는 '그 밖의 내용' 편집기를 숨김(예전 글이 있으면 보임) */}
           </div>
         ))}
 

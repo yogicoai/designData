@@ -11,7 +11,7 @@ import { shareText, requestUrl } from '@/lib/shared/model';
 
 /* 고르는 카드 — 그림(.cz-ic)은 나중에 일러스트로 바꿔 끼울 수 있게 한 칸으로 */
 const KINDS = [
-  { k: 'quick', ic: 'bolt', name: '간단 요청', sub: '작은 수정이나 교체', ex: ['문구 · 오타 고치기', '배너 · 이미지 바꾸기', '화면 오류 고치기'], foot: '한 화면이면 끝나요' },
+  { k: 'quick', ic: 'bolt', name: '간단 요청', sub: '작은 수정이나 교체', ex: ['문구 · 오타 고치기', '배너 · 이미지 바꾸기', 'POP · 가격표 교체', '화면 오류 고치기'], foot: '한 화면이면 끝나요' },
   { k: 'project', ic: 'clipboard', name: '프로젝트 요청', sub: '기획이 필요한 일', ex: ['기획전 · 이벤트 페이지', '상세페이지 · 여러 배너', '새 기능 · 새 페이지 개발'], foot: '한 단계씩 적어요' },
 ];
 

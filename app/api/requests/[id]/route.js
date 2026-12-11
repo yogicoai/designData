@@ -11,6 +11,7 @@ import { logEvent, diffRequest } from '@/lib/server/events';
 import { LEGACY } from '@/lib/shared/constants';
 import { notifyTeam, notifyWorkers } from '@/lib/server/push';
 import { recountRevs } from '@/lib/server/revs';
+import { trackCtx } from '@/lib/server/track';
 
 /* 수정 { action:'edit', data } · 철회 { action:'withdraw' } · 확정 { action:'confirm' } (12-10 예전 '확인 완료')
    본인 요청(ownerId) 또는 담당 팀만. 바뀐 항목은 진행 이력에 남고, 요청자가 고치면 실제 일하는 사람에게 알림(12-09)
@@ -33,27 +34,30 @@ export const PATCH = handle(async (req, { params }) => {
       const owner = r.ownerId ? await db.collection('users').findOne({ _id: r.ownerId }, { projection: { email: 1, pwHash: 1 } }) : null;
       if (!session.isAdmin || (owner?.email && owner?.pwHash)) return fail('forbidden', '확정은 업무를 요청한 사람이 눌러요. 요청자 화면의 ‘확인할 일’에 떠 있어요.', 403);
     }
-    if (s === 'withdrawn' || s === 'cancel') return fail('invalid', '철회 · 취소된 요청이에요.');
-    if (r.confirmedAt) return fail('invalid', '이미 확정한 요청이에요.');
+    // 협업 요청(12-10)은 팀마다 확정 — body.track = 함께하는 팀 이름 (없으면 주 팀). 두 팀 모두 확정해야 요청 전체가 '완료'
+    const c = trackCtx(r, rv, body.track);
+    const T = c.R, ts = statusOf(T, c.RV);
+    if (s === 'withdrawn' || ts === 'cancel') return fail('invalid', '철회 · 취소된 요청이에요.');
+    if (T.confirmedAt) return fail('invalid', '이미 확정한 요청이에요.');
     // 12-09: 반영 전 수정 요청만 막음. 반영된 수정 요청(받은 시안에 들어간 것)은 확정과 함께 '확정'으로
-    if (pendingRevs(r) > 0) return fail('invalid', `아직 반영 전인 수정 요청이 있어요. 고친 ${josa(roundWord(r), '이')} 오면 확인해 주세요.`);
-    const round = sentRound(r);
-    if (!round && !((r.revs?.done || 0) > 0) && s !== 'done') return fail('invalid', `${josa(roundWord(r), '을')} 받은 뒤에 확정할 수 있어요.`);
+    if (pendingRevs(T) > 0) return fail('invalid', `아직 반영 전인 수정 요청이 있어요. 고친 ${josa(roundWord(T), '이')} 오면 확인해 주세요.`);
+    const round = sentRound(T);
+    if (!round && !((T.revs?.done || 0) > 0) && ts !== 'done') return fail('invalid', `${josa(roundWord(T), '을')} 받은 뒤에 확정할 수 있어요.`);
     const now = nowIso();
-    await db.collection('requests').updateOne({ _id: id }, { $set: { confirmedAt: now, confirmedRound: round, updatedAt: now } });
+    await db.collection('requests').updateOne({ _id: id }, { $set: { [c.P('confirmedAt')]: now, [c.P('confirmedRound')]: round, updatedAt: now } });
     const okd = await db.collection('posts').updateMany(
-      { rid: id, depth: 0, rev: true, deleted: { $ne: true }, rs: 'done' },
+      { rid: id, depth: 0, rev: true, deleted: { $ne: true }, rs: 'done', ...c.postQ },
       { $set: { rs: 'ok', rsAt: now }, $push: { stateLog: { to: 'ok', by: session.uid, byName: session.label, at: now, auto: true } } },
     );
-    if (okd.modifiedCount) await recountRevs(db, id);
-    const ev = await logEvent(db, id, 'confirm', session, { round, ...(mine ? {} : { proxy: true }) });
+    if (okd.modifiedCount) await recountRevs(db, id, c.tk);
+    const ev = await logEvent(db, id, 'confirm', session, { round, ...(mine ? {} : { proxy: true }), ...c.ev });
     // 담당 팀이 따로 '완료 처리'를 누르지 않아도 완료
-    const from = LEGACY[rv?.status] || rv?.status || 'review';
+    const from = LEGACY[c.RV?.status] || c.RV?.status || 'review';
     if (from !== 'done') {
-      await db.collection('reviews').updateOne({ _id: id }, { $set: { status: 'done', updatedAt: now } }, { upsert: true });
-      await logEvent(db, id, 'review', session, { changes: [{ k: 'status', label: '상태', from, to: 'done', fromSt: stageOf(r, rv), toSt: 'done' }], auto: '요청자 확정 → 완료' });
+      await db.collection('reviews').updateOne({ _id: id }, { $set: { [c.P('status')]: 'done', [c.P('updatedAt')]: now, ...(c.tk ? { updatedAt: now } : {}) } }, { upsert: true });
+      await logEvent(db, id, 'review', session, { changes: [{ k: 'status', label: '상태', from, to: 'done', fromSt: stageOf(T, c.RV), toSt: 'done' }], auto: '요청자 확정 → 완료', ...c.ev });
     }
-    const send = await notifyTeam(db, r, 'confirm', session.uid, { eventId: String(ev._id), from: session.label, round });
+    const send = await notifyTeam(db, T, 'confirm', session.uid, { eventId: String(ev._id), from: session.label, round });
     if (send) after(send);
     after(() => writeRequestDoc(db, id));
     return json(session, { ok: true });

@@ -19,7 +19,7 @@ async function target(req, params) {
   const rel = safeRel(req.nextUrl.searchParams.get('p'));
   if (!rel) return {};
   const db = await getDb();
-  const r = await db.collection('requests').findOne({ _id: id }, { projection: { folder: 1, sent: 1, results: 1, reported: 1 } });
+  const r = await db.collection('requests').findOne({ _id: id }, { projection: { folder: 1, sent: 1, results: 1, reported: 1, split: 1, team: 1, teams: 1, tk: 1 } });
   if (!r?.folder) return {};
   return { p: join(r.folder, OUT_DIR, rel), rel, r };
 }

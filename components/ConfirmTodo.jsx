@@ -11,13 +11,19 @@ import { api } from '@/lib/client/api';
 import { needsConfirm } from '@/lib/shared/revs';
 import { fmtKst } from '@/lib/shared/dates';
 import { teamsLabel } from '@/lib/shared/constants';
+import { isSplit, trackViews } from '@/lib/shared/track';
+import { statusOf } from '@/lib/shared/model';
 
-const keyOf = (id, n) => `${id}:${n.k}:${n.round ?? n.n ?? ''}`;
+const keyOf = (id, n, t = '') => `${id}:${t}:${n.k}:${n.round ?? n.n ?? ''}`;
+/* 협업 요청(팀마다 따로 · 12-10)은 팀마다 한 줄 — 디자인 시안 · 개발 결과를 따로 확정 */
+const todoOf = (x) => (isSplit(x.r)
+  ? trackViews(x.r, x.rv).map((v) => ({ x, v: v.r, t: v.r.track || '', team: v.team, n: needsConfirm(v.r, statusOf(v.r, v.rv), v.rv) }))
+  : [{ x, v: x.r, t: '', team: '', n: needsConfirm(x.r, x.s, x.rv) }]);
 
 export default function ConfirmTodo({ rows, loaded, hold, onOpen, toast, onChanged }) {
   const items = useMemo(() => rows
     .filter((x) => x.r.mine)
-    .map((x) => ({ x, n: needsConfirm(x.r, x.s, x.rv) }))
+    .flatMap(todoOf)
     .filter((y) => y.n)
     .sort((a, b) => (b.x.r.updatedAt || '').localeCompare(a.x.r.updatedAt || '')), [rows]);
   const [open, setOpen] = useState(false);
@@ -30,7 +36,7 @@ export default function ConfirmTodo({ rows, loaded, hold, onOpen, toast, onChang
   useEffect(() => {
     if (!loaded) return;
     if (!seen.current) seen.current = new Set();
-    const keys = items.map((y) => keyOf(y.x.r.id, y.n));
+    const keys = items.map((y) => keyOf(y.x.r.id, y.n, y.t));
     const fresh = keys.filter((k) => !seen.current.has(k));
     keys.forEach((k) => seen.current.add(k));
     if (!fresh.length) return;
@@ -61,11 +67,11 @@ export default function ConfirmTodo({ rows, loaded, hold, onOpen, toast, onChang
 
   if (!items.length) return null;
 
-  async function confirm(id) {
-    setBusy(id);
+  async function confirm(id, t = '', team = '') {
+    setBusy(id + ':' + t);
     try {
-      await api(`/api/requests/${id}`, { method: 'PATCH', body: { action: 'confirm' } });
-      toast('확정했어요. 이 업무는 완료됐고, 담당 팀에 알림이 갔어요.');
+      await api(`/api/requests/${id}`, { method: 'PATCH', body: { action: 'confirm', ...(t ? { track: t } : {}) } });
+      toast(team ? `${team} 쪽을 확정했어요. 담당 팀에 알림이 갔어요.` : '확정했어요. 이 업무는 완료됐고, 담당 팀에 알림이 갔어요.');
       onChanged();
     } catch (e) {
       toast(e?.message || '확정하지 못했어요. 다시 시도해 주세요.');
@@ -89,16 +95,16 @@ export default function ConfirmTodo({ rows, loaded, hold, onOpen, toast, onChang
           </div>
           <p className="todo-sub">{'담당 팀이 보낸 시안 · 결과예요.\n괜찮으면 [이대로 확정]을 눌러 주세요. 그러면 업무가 끝나요.\n고칠 곳이 있으면 열어서 [수정 요청하기]를 눌러 주세요.'}</p>
           <ul className="todo-list">
-            {items.map(({ x, n }) => {
-              const when = x.r.sent ? x.r.sent.at : [x.r.results?.at, x.r.reported?.at].filter(Boolean).sort().pop();
+            {items.map(({ x, n, v, t, team }) => {
+              const when = v.sent ? v.sent.at : [v.results?.at, v.reported?.at].filter(Boolean).sort().pop();
               return (
-                <li key={x.r.id}>
+                <li key={x.r.id + ':' + t}>
                   <button type="button" className="todo-open" onClick={() => { setOpen(false); onOpen(x.r.id); }}>
                     <b>{x.r.title}</b>
-                    <span>{n.label} · {teamsLabel(x.r) || '담당 팀'}</span>
+                    <span>{team ? `${team} ${n.label} · 협업 요청` : `${n.label} · ${teamsLabel(x.r) || '담당 팀'}`}</span>
                     {when && <small className="mono">{fmtKst(when)} 받음</small>}
                   </button>
-                  <button type="button" className="btn primary sm" disabled={!!busy} onClick={() => confirm(x.r.id)}>{busy === x.r.id ? '저장 중…' : '이대로 확정'}</button>
+                  <button type="button" className="btn primary sm" disabled={!!busy} onClick={() => confirm(x.r.id, t, team)}>{busy === x.r.id + ':' + t ? '저장 중…' : '이대로 확정'}</button>
                 </li>
               );
             })}

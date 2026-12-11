@@ -1,6 +1,7 @@
 import { getDb } from '@/lib/server/db';
 import { getSession, json, fail, handle } from '@/lib/server/auth';
 import { store, join, OUT_DIR, roundName, uploadName, safeRel, statSettled, ensureRequestFolders } from '@/lib/server/storage';
+import { trackParam } from '@/lib/shared/track';
 
 export const maxDuration = 300;
 
@@ -15,7 +16,7 @@ export const POST = handle(async (req, { params }) => {
   const rel = safeRel(b.rel);
   if (!rel && !b.fileId) return fail('invalid', '파일 위치가 올바르지 않아요.');
   const db = await getDb();
-  const r = await db.collection('requests').findOne({ _id: id }, { projection: { folder: 1 } });
+  const r = await db.collection('requests').findOne({ _id: id }, { projection: { folder: 1, split: 1, team: 1, teams: 1 } });
   if (!r?.folder) return fail('not_found', '요청 폴더를 찾을 수 없어요.', 404);
   if (b.fileId) {
     const f = await db.collection('files').findOne({ _id: String(b.fileId), role: 'res', by: session.uid, requestId: null, uploaded: true });
@@ -24,8 +25,10 @@ export const POST = handle(async (req, { params }) => {
     const n = Math.max(1, Math.min(999, parseInt(b.round) || 1));
     const out = join(r.folder, OUT_DIR);
     await ensureRequestFolders(r.folder);
-    await st.mkdir(join(out, roundName(n)));
-    const p = await st.move(f.path, join(out, roundName(n), uploadName(f.name)));
+    const tk = trackParam(r, b.track); // 협업 요청의 함께하는 팀 (12-10)
+    const dir = tk ? join(out, tk, roundName(n)) : join(out, roundName(n));
+    await st.mkdir(dir);
+    const p = await st.move(f.path, join(dir, uploadName(f.name)));
     await db.collection('files').deleteOne({ _id: f._id });
     return json(session, { rel: p.slice(out.length + 1), size: f.size });
   }

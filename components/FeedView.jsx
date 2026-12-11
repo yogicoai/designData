@@ -10,7 +10,8 @@ import { ReqTags } from './RequestRow';
 import { teamColor, TEAMS, TEAM_MAP } from '@/lib/shared/constants';
 import { solidOn } from '@/lib/shared/colors';
 import { parse, fmt, fmtKst } from '@/lib/shared/dates';
-import { isDropped, isOpenStatus, roundTitle, LIVE_BY_STAFF } from '@/lib/shared/model';
+import { isDropped, isOpenStatus, roundTitle, LIVE_BY_STAFF, stageOf, statusOf } from '@/lib/shared/model';
+import { isSplit, trackViews } from '@/lib/shared/track';
 import { formOf } from '@/lib/shared/forms';
 import { catLabel, isRevCat } from '@/lib/shared/posts';
 
@@ -39,6 +40,10 @@ export function Avatar({ name, size = 40 }) {
     </span>
   );
 }
+
+/* 완료된 카드 색 = 그 요청의 주 팀 색 (12-10 동료 피드백: "초록은 팀 색 분류와 겹쳐 완료 느낌이 덜하고 헷갈림 → 팀 컬러 기준으로")
+   --fc = 팀 색 · --fci = 글자(4.5 이상) · --fcs = 흰 글자를 올리는 바탕(4.5 이상) — 담당 팀이 팀 색을 바꾸면 따라감 */
+const finVars = (c) => ({ '--fc': c, '--fci': `color-mix(in srgb, ${c} 52%, #191F28)`, '--fcs': solidOn(c, 4.5) });
 
 /* 큰 날짜 배지: 위 2026-12 / 아래 13 (팀 색) */
 export function DateBadge({ date, color }) {
@@ -140,8 +145,11 @@ function FeedCard({ x, onOpen, me, toast, onChanged, onZoom }) {
   const [busy, setBusy] = useState(false);
   const cfg = formOf(r.team);
   // 미리보기 = 요청자에게 보낸 차수(12-09 sent — 담당 팀이 올리기만 한 파일은 안 보임). sent 가 없는 예전 요청은 올라온 완성본
-  const dl = r.sent
-    ? { n: r.sent.n || 0, thumbs: r.sent.thumbs || [], caps: r.sent.caps || [], images: r.sent.images || 0, files: r.sent.files || 0 }
+  // 협업(팀마다 따로)이면 가장 최근에 보낸 팀의 시안 — 이름 앞에 팀
+  const sr = isSplit(r) ? trackViews(r, rv).map((v) => v.r).filter((v) => v.sent?.n > 0).sort((a, b) => String(b.sent.at || '').localeCompare(String(a.sent.at || '')))[0] || r : r;
+  const rt = (n) => (sr.inSplit ? `${sr.team} ${roundTitle(n, sr)}` : roundTitle(n, r));
+  const dl = sr.sent
+    ? { n: sr.sent.n || 0, thumbs: sr.sent.thumbs || [], caps: sr.sent.caps || [], images: sr.sent.images || 0, files: sr.sent.files || 0 }
     : { n: r.results?.round || 0, thumbs: r.results?.thumbs || [], caps: [], images: r.results?.images || 0, files: r.results?.count || 0 };
   const thumbs = dl.thumbs.length ? dl.thumbs.map((p) => `/api/requests/${r.id}/results/file?p=${encodeURIComponent(p)}`) : dl.caps.map((id) => '/api/files/' + id);
   const more = dl.thumbs.length ? Math.max(0, dl.images - thumbs.length) : 0;
@@ -163,7 +171,7 @@ function FeedCard({ x, onOpen, me, toast, onChanged, onZoom }) {
   }
 
   return (
-    <li className={'fc' + (s === 'done' ? ' fc-fin' : '')}>
+    <li className={'fc' + (s === 'done' ? ' fc-fin' : '')} style={s === 'done' ? finVars(teamColor(team)) : undefined}>
       <button type="button" className="fc-open" onClick={() => onOpen(r.id)}>
         <div className="fc-head">
           <Avatar name={r.name} size={40} />
@@ -186,15 +194,26 @@ function FeedCard({ x, onOpen, me, toast, onChanged, onZoom }) {
               </p>
             </div>
           </div>
-          <ProgressBar r={r} rv={rv} s={s} compact />
+          {isSplit(r)
+            ? (
+              <div className="fc-trks">
+                {trackViews(r, rv).map((v) => (
+                  <div key={v.team} className="fc-trk" style={{ '--tc': teamColor(v.team) }}>
+                    <span className="fc-trk-n">{v.team}</span>
+                    <ProgressBar r={v.r} rv={v.rv} s={statusOf(v.r, v.rv)} compact />
+                  </div>
+                ))}
+              </div>
+            )
+            : <ProgressBar r={r} rv={rv} s={s} compact />}
         </div>
       </button>
       <div className="fc-foot">
         <button type="button" className="fc-talk-btn" aria-expanded={talk} onClick={() => { setTalk((v) => !v); setAll(false); }}><Icon name="chat" size={16} />{`댓글 ${r.chat?.n || 0}`}</button>
         {r.fb?.count > 0 && <span className="rev"><Icon name="redo" size={15} />{`수정 요청 ${r.fb.count}${r.revs?.total ? ` · 반영 ${(r.revs.done || 0) + (r.revs.ok || 0)}/${r.revs.total}` : ''}`}</span>}
         {dl.n > 0 && (
-          <button type="button" className="fc-thumbs" title={`${roundTitle(dl.n, r)}${dl.files ? ` · 파일 ${dl.files}개` : ''}`} aria-label={`${roundTitle(dl.n, r)} 보기`} onClick={() => onOpen(r.id)}>
-            <span className="fc-round">{roundTitle(dl.n, r)}</span>
+          <button type="button" className="fc-thumbs" title={`${rt(dl.n)}${dl.files ? ` · 파일 ${dl.files}개` : ''}`} aria-label={`${rt(dl.n)} 보기`} onClick={() => onOpen(r.id)}>
+            <span className="fc-round">{rt(dl.n)}</span>
             {thumbs.map((p, i) => (
               <span key={p} className="fc-th">
                 {/* eslint-disable-next-line @next/next/no-img-element */}

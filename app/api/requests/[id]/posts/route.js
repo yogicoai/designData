@@ -15,6 +15,7 @@ import { bizDays } from '@/lib/shared/dates';
 import { teamsOf } from '@/lib/shared/constants';
 import { safeRel } from '@/lib/server/storage';
 import { recountRevs } from '@/lib/server/revs';
+import { trackCtx } from '@/lib/server/track';
 
 /* 전달 사항 남기기
    게시글 { cat(항목), text, images(이미지 id), files([{ id, name }] 그 밖의 파일), tags(알림 받을 계정) } · 댓글/대댓글 { parent, text }
@@ -29,8 +30,11 @@ export const POST = handle(async (req, { params }) => {
   const r = await db.collection('requests').findOne({ _id: id });
   if (!r) return fail('not_found', '요청서를 찾을 수 없어요.', 404);
   const rv = (await db.collection('reviews').findOne({ _id: id })) || {};
-  const s = statusOf(r, rv);
   const b = await req.json().catch(() => ({}));
+  // 협업 요청(12-10)의 수정 요청은 팀마다 — { track: 함께하는 팀 이름 } 이면 그 팀 시안에 남기는 수정 요청 (lib/shared/track.js)
+  const c = trackCtx(r, rv, b.track);
+  const T = c.R;
+  const s = statusOf(T, c.RV);
   // 수정 위치 표시: 이 요청의 완성본 또는 올린 이미지 위 점 · 영역 · 화살표(%) + 메모 — 게시글만, 표시만 있어도 보낼 수 있음(글은 표시 메모로)
   const dec = (v) => { try { return decodeURIComponent(v); } catch { return ''; } };
   const okSrc = (src) => /^\/api\/files\/[a-f0-9]{24}$/.test(src) || (src.startsWith(`/api/requests/${id}/results/file?p=`) && !!safeRel(dec(src.split('?p=')[1] || '')));
@@ -42,7 +46,7 @@ export const POST = handle(async (req, { params }) => {
   if (!text) return fail('invalid', marks.length || b.parent ? '남길 내용을 적어 주세요.' : '남길 내용을 적거나 이미지에 고칠 곳을 표시해 주세요.');
   const now = nowIso();
   const left = bizDays(liveOf(r, rv));
-  const base = { _id: newPostId(), rid: id, text, by: session.uid, byName: session.label, staff: session.staff, at: now, left, round: sentRound(r) }; // round = 이 글을 남길 때 요청자가 받아 본 차수(12-09)
+  const base = { _id: newPostId(), rid: id, text, by: session.uid, byName: session.label, staff: session.staff, at: now, left, round: sentRound(T) }; // round = 이 글을 남길 때 요청자가 받아 본 차수(12-09)
 
   /* ── 댓글 · 대댓글 ── */
   if (b.parent) {
@@ -70,9 +74,9 @@ export const POST = handle(async (req, { params }) => {
   const rev = isRevCat(cat);
   const mine = !!r.ownerId && r.ownerId === session.uid;
   if (rev && !mine && !session.isAdmin) return fail('forbidden', `${catLabel(cat)}은 요청자(${r.name})만 남길 수 있어요. 고칠 점은 요청자에게 전해 주세요.`, 403);
-  if (rev && (s === 'withdrawn' || s === 'cancel')) return fail('forbidden', '철회 · 취소된 요청에는 수정 요청을 남길 수 없어요.', 403);
+  if (rev && (r.withdrawn || s === 'cancel')) return fail('forbidden', '철회 · 취소된 요청에는 수정 요청을 남길 수 없어요.', 403);
   // 알림 받을 사람: 보낸 목록이 없으면(피드에서 바로 단 댓글 등) 자동 — 담당 팀 → 요청자, 요청자 → 담당 팀, 다른 직원 → 둘 다
-  const auto = Array.isArray(b.tags) ? null : session.isAdmin ? [r.ownerId] : [...(await staffIds(db, teamsOf(r))), ...(mine ? [] : [r.ownerId])];
+  const auto = Array.isArray(b.tags) ? null : session.isAdmin ? [r.ownerId] : [...(await staffIds(db, teamsOf(isRevCat(String(b.cat || '')) ? T : r))), ...(mine ? [] : [r.ownerId])];
   const want = [...new Set((auto || b.tags).filter((x) => /^p[a-f0-9]{16}$/.test(x || '') && x !== session.uid))].slice(0, MAX_TAGS);
   const tagUsers = await db.collection('users').find({ _id: { $in: want } }, { projection: { name: 1, title: 1 } }).toArray();
   const tags = tagUsers.map((u) => u._id);
@@ -81,7 +85,7 @@ export const POST = handle(async (req, { params }) => {
   // 재수정 요청(수정에 수정 요청): 원래 수정 요청 글에 이어 붙음 — 원래 글은 '재수정 요청됨'
   let follows = null;
   if (rev && b.follows) {
-    follows = await db.collection('posts').findOne({ _id: String(b.follows), rid: id, depth: 0, rev: true, ...LIVE });
+    follows = await db.collection('posts').findOne({ _id: String(b.follows), rid: id, depth: 0, rev: true, ...LIVE, ...c.postQ });
     if (!follows) return fail('not_found', '이어 붙일 수정 요청을 찾을 수 없어요.', 404);
   }
 
@@ -99,30 +103,31 @@ export const POST = handle(async (req, { params }) => {
   files = files.filter((f) => put.has(f.id));
   const ev = await logEvent(db, id, 'post', session, {
     cat, ...(n ? { n } : {}), round: base.round, left, text: clip(text, 120), images: images.length, ...(files.length ? { files: files.length } : {}), ...(marks.length ? { marks: marks.length } : {}),
-    ...(tagUsers.length ? { tags: tagUsers.map(userLabel) } : {}),
+    ...(tagUsers.length ? { tags: tagUsers.map(userLabel) } : {}), ...(rev ? c.ev : {}),
   });
-  const doc = { ...base, root: base._id, parent: '', depth: 0, cat, ...(rev ? { rev: true, n, rs: 'open' } : {}), ...(follows ? { follows: follows._id } : {}), images, ...(files.length ? { files } : {}), tags, ...(marks.length ? { marks } : {}), eventId: String(ev._id) };
+  const doc = { ...base, root: base._id, parent: '', depth: 0, cat, ...(rev ? { rev: true, n, rs: 'open', ...c.post } : {}), ...(follows ? { follows: follows._id } : {}), images, ...(files.length ? { files } : {}), tags, ...(marks.length ? { marks } : {}), eventId: String(ev._id) };
   await db.collection('posts').insertOne(doc);
   if (follows) {
     await db.collection('posts').updateOne({ _id: follows._id }, { $set: { rs: 'again', rsAt: now }, $push: { stateLog: { to: 'again', by: session.uid, byName: session.label, at: now, next: doc._id } } });
     await logEvent(db, id, 'rev_state', session, { n: follows.n, to: 'again', next: n, text: clip(follows.text, 60) });
   }
   if (rev) {
-    await recountRevs(db, id);
+    await recountRevs(db, id, c.tk);
     // 새 수정 요청이 오면 '최종 확인'은 다시 열림
-    await db.collection('requests').updateOne({ _id: id, confirmedAt: { $exists: true } }, { $unset: { confirmedAt: '' } });
+    await db.collection('requests').updateOne({ _id: id, [c.P('confirmedAt')]: { $exists: true } }, { $unset: { [c.P('confirmedAt')]: '' } });
     // 완료한 요청에 수정 요청이 오면 다시 엶 (12-02 사용자: "완료 처리했는데 재수정이 들어가면 다시 수정으로 돌아가고")
     // DB 는 progress — 시안을 보낸 요청이면 화면은 '검토'(12-10 시안이 오가는 동안은 검토 안에서), 아니면 '진행'
     if (s === 'done') {
-      const u = await db.collection('reviews').updateOne({ _id: id, status: 'done' }, { $set: { status: 'progress', updatedAt: now } });
-      const toSt = stageOf(await db.collection('requests').findOne({ _id: id }), { status: 'progress' });
-      if (u.modifiedCount) await logEvent(db, id, 'review', session, { changes: [{ k: 'status', label: '상태', from: 'done', to: 'progress', fromSt: 'done', toSt }], auto: `${catLabel(cat)}이 와서 다시 ${toSt === 'check' ? '‘검토’로' : '‘진행’으로'}` });
+      const u = await db.collection('reviews').updateOne({ _id: id, [c.P('status')]: 'done' }, { $set: { [c.P('status')]: 'progress', [c.P('updatedAt')]: now, ...(c.tk ? { updatedAt: now } : {}) } });
+      const fresh = await db.collection('requests').findOne({ _id: id });
+      const toSt = stageOf(trackCtx(fresh, {}, c.tk).R, { status: 'progress' });
+      if (u.modifiedCount) await logEvent(db, id, 'review', session, { changes: [{ k: 'status', label: '상태', from: 'done', to: 'progress', fromSt: 'done', toSt }], auto: `${catLabel(cat)}이 와서 다시 ${toSt === 'check' ? '‘검토’로' : '‘진행’으로'}`, ...c.ev });
     }
   }
 
   // 알림 받을 사람: 태그 + (요청자가 남긴 수정·보완 요청이면) 담당 팀
-  const to = [...tags, ...(rev && !session.isAdmin ? await staffIds(db, teamsOf(r)) : [])];
-  const send = await notifyPeople(db, r, 'post', to, session.uid, { eventId: doc.eventId, text, from: session.label, cat });
+  const to = [...tags, ...(rev && !session.isAdmin ? await staffIds(db, teamsOf(T)) : [])];
+  const send = await notifyPeople(db, rev ? T : r, 'post', to, session.uid, { eventId: doc.eventId, text, from: session.label, cat });
   if (send) after(send);
   after(() => writeRequestDoc(db, id));
   return json(session, { ok: true, id: doc._id, notified: new Set(to.filter((x) => x !== session.uid)).size });

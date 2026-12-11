@@ -3,15 +3,17 @@
    - 요청자 이름을 먼저 · 크게, 부서는 작게
    - 촉박 · 간단 같은 표시는 아이콘 + 글자 (빨강은 촉박 · 기한 지남에만) */
 import { Chip, Tag } from './ui';
-import { LEAD, teamColor } from '@/lib/shared/constants';
+import { teamColor } from '@/lib/shared/constants';
+import { leadOf } from '@/lib/shared/forms';
 import { fmt, bizDays } from '@/lib/shared/dates';
 import { isDropped, statusLabel, sentRound, roundTitle, LIVE_BY_STAFF } from '@/lib/shared/model';
+import { isSplit, tracksOf, trackR } from '@/lib/shared/track';
 
 /* 남은 날 — 끝났거나(완료) 멈춘(보류 · 취소 · 철회) 요청은 촉박 · 지남으로 보지 않음 */
 export function timeLeft(x) {
   const n = bizDays(x.live);
   const running = x.s === 'review' || x.s === 'progress';
-  return { n, running, late: running && n != null && n < 0, tight: running && n != null && n >= 0 && n < LEAD };
+  return { n, running, late: running && n != null && n < 0, tight: running && n != null && n >= 0 && n < leadOf(x.r) }; // 기본 작업 기간 — VMD 프로젝트는 10영업일 (12-11)
 }
 
 /* 제목 아래 표시 (피드 · 목록 · 내 업무 공용). brief = 피드처럼 짧게(꼭 볼 것만) */
@@ -27,7 +29,9 @@ export function ReqTags({ x, brief }) {
       {!brief && r.editedAt && <Tag ic="pencil" cls="e" title="요청서가 수정됐어요">수정됨</Tag>}
       {!brief && r.fb?.count > 0 && <Tag ic="redo" cls="m" title={`수정 · 보완 요청 ${r.fb.count}번`}>{`수정 ${r.fb.count}`}</Tag>}
       {!brief && r.proxy && <Tag ic="user" cls="e" title={`${r.proxy.name} 대신 등록`}>대신 등록</Tag>}
-      {!brief && sentRound(r) > 0 && <Tag ic="image" cls="ok" title="요청자에게 보낸 시안">{roundTitle(sentRound(r), r)}</Tag>}
+      {!brief && (isSplit(r)
+        ? tracksOf(r).map((t) => trackR(r, t)).filter((v) => sentRound(v) > 0).map((v) => <Tag key={v.team} ic="image" cls="ok" title={`${v.team} 팀이 요청자에게 보낸 시안`}>{`${v.team} ${roundTitle(sentRound(v), v)}`}</Tag>)
+        : sentRound(r) > 0 && <Tag ic="image" cls="ok" title="요청자에게 보낸 시안">{roundTitle(sentRound(r), r)}</Tag>)}
     </>
   );
 }
