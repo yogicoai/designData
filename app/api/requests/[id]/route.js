@@ -12,6 +12,7 @@ import { LEGACY } from '@/lib/shared/constants';
 import { notifyTeam, notifyWorkers } from '@/lib/server/push';
 import { recountRevs } from '@/lib/server/revs';
 import { trackCtx } from '@/lib/server/track';
+import { syncStores } from '@/lib/server/stores';
 
 /* 수정 { action:'edit', data } · 철회 { action:'withdraw' } · 확정 { action:'confirm' } (12-10 예전 '확인 완료')
    본인 요청(ownerId) 또는 담당 팀만. 바뀐 항목은 진행 이력에 남고, 요청자가 고치면 실제 일하는 사람에게 알림(12-09)
@@ -82,6 +83,7 @@ export const PATCH = handle(async (req, { params }) => {
     if (!session.isAdmin && s === 'cancel') return fail('forbidden', '취소된 요청이에요. 다시 진행하려면 새 요청으로 남겨 주세요.', 403);
     const input = { ...(body.data || {}) };
     if (!session.isAdmin) { input.dept = r.dept; input.name = r.name; } // 요청자 칸은 본인 그대로 (바꿀 수 있는 건 담당 팀만)
+    if (r.kind !== 'quick') await syncStores(); // VMD '오프라인 매장' = 지금 운영 매장 (12-11)
     let d;
     try {
       d = r.kind === 'quick' ? cleanQuick(input, r) : cleanRequest(input, r);

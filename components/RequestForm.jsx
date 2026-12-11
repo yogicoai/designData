@@ -19,7 +19,7 @@ import TeamPicker from './TeamPicker';
 import { RefPicker } from './RefProjects';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
 import { chList } from '@/lib/shared/model';
-import { formOf, sameCopy, typeOk, chipList, PAPER_SIZES, FIXED_SIZE, heroText, chKind, chEtc, copyFields, copyJoin, COPY_ETC, copyOn, copyReq, copyMiss, hasDev, needsDev, chipApps, cleanChips, PAGE_URL, urlForm, urlFormReq } from '@/lib/shared/forms';
+import { formOf, sameCopy, typeOk, chipList, PAPER_SIZES, FIXED_SIZE, heroText, chKind, chEtc, copyFields, copyJoin, COPY_ETC, copyOn, copyReq, copyMiss, hasDev, needsDev, chipApps, cleanChips, PAGE_URL, urlForm, urlFormReq, setVmdStores } from '@/lib/shared/forms';
 import { josa } from '@/lib/shared/josa';
 import { bizDays, todayStr, fmt, pad } from '@/lib/shared/dates';
 
@@ -250,6 +250,15 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
     if (active) { setMsg(''); setErrs({}); }
     if (active && !editing) { setDir(''); setStep(dirty ? reach : 0); setSeen((v) => (dirty ? Math.max(v, reach) : 0)); }
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [active]);
+
+  /* VMD '오프라인 매장' 줄 = 지금 운영 중인 매장 (12-11) — 창을 열 때마다 서버에 물어봄(서버가 10분 기억). 못 받으면 forms.js 이름 그대로 */
+  const [, setStoresV] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    let off = false;
+    api('/api/stores').then((j) => { if (!off && setVmdStores(j?.stores)) setStoresV((v) => v + 1); }).catch(() => {});
+    return () => { off = true; };
   }, [active]);
 
   /* 간단 요청에서 옮겨 온 내용 */

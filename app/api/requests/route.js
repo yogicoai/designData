@@ -7,6 +7,7 @@ import { findPerson } from '@/lib/server/users';
 import { logEvent } from '@/lib/server/events';
 import { notifyTeam } from '@/lib/server/push';
 import { bizDays } from '@/lib/shared/dates';
+import { syncStores } from '@/lib/server/stores';
 
 /* 요청서 제출 → 드롭박스에 <월>/<요청일>_<부서>_<프로젝트명>/요청사항 · 결과물/1차완성본 생성.
    요청자 = 로그인한 본인. 담당 팀 계정은 다른 사람 이름으로 '대신 등록'할 수 있음(말로 받은 요청을 데스크에 올릴 때) — 이력에 대신 등록으로 남음 */
@@ -15,6 +16,7 @@ export const POST = handle(async (req) => {
   const body = (await req.json().catch(() => null)) || {};
   if (!session.isAdmin) { body.dept = session.user.dept; body.name = session.label; }
   const db = await getDb();
+  if (body.kind !== 'quick') await syncStores(); // VMD '오프라인 매장' = 지금 운영 매장 (12-11)
   let d;
   try {
     d = body.kind === 'quick' ? cleanQuick(body) : cleanRequest(body);
