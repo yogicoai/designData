@@ -72,7 +72,7 @@ function TrackTabs({ tabs, tk, onPick }) {
   );
 }
 
-function DrawerBody({ row, me, roster, onClose, onEdit, onAlert, refresh, onRead, toast, onZoom, onExport }) {
+function DrawerBody({ row, me, roster, onClose, onEdit, onAlert, refresh, onRead, toast, onZoom, onExport, rowMap, onOpen }) {
   const { r: whole, rv: rvAll, s: sAll, st: stAll, live, draft, team } = row;
   // 담당 팀이라도 다른 팀에 낸 자기 요청은 요청자 화면으로
   const work = me.isAdmin && !(whole.mine && !toMe(row, me));
@@ -253,7 +253,7 @@ function DrawerBody({ row, me, roster, onClose, onEdit, onAlert, refresh, onRead
           {/* 요청서 */}
           <div className="fp-panel" role="tabpanel" hidden={tab !== 'body'}>
             <Sec title="요청서" guide={`${josa(r.name, '이')} 보낸 내용이에요.\n고친 곳은 ‘진행 기록’에 날짜와 함께 남아요.`}>
-              <RequestBody r={whole} toast={toast} onZoom={onZoom} />
+              <RequestBody r={whole} toast={toast} onZoom={onZoom} rowMap={rowMap} onOpen={onOpen} />
             </Sec>
           </div>
 

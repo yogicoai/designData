@@ -2,7 +2,8 @@ import { getDb } from '@/lib/server/db';
 import { getSession, json, handle, fail, TEMP_PASSWORD } from '@/lib/server/auth';
 import { publicRequest } from '@/lib/server/requests';
 import { rosterOf } from '@/lib/server/users';
-import { vapidPublic } from '@/lib/server/push';
+import { after } from 'next/server';
+import { vapidPublic, remindDue } from '@/lib/server/push';
 import { myNotices, noticeRev } from '@/lib/server/notices';
 import { store } from '@/lib/server/storage';
 import { aiEnabled } from '@/lib/server/ai';
@@ -34,6 +35,7 @@ export const GET = handle(async (req) => {
   if (u.tmp) return json(session, { rev: '', me, mustChange: true });
 
   const db = await getDb();
+  after(() => remindDue(db).catch((e) => console.error('[push] 다시 알림', e?.message))); // 확인 안 한 알림 30분마다 다시 (12-11)
   const [lastReq, nReq, lastRev, nRev, lastUser, nUser, nRevMine, colors] = await Promise.all([
     db.collection('requests').find({}, { projection: { updatedAt: 1 } }).sort({ updatedAt: -1 }).limit(1).next(),
     db.collection('requests').countDocuments({}),

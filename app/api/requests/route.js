@@ -1,7 +1,7 @@
 import { after } from 'next/server';
 import { getDb, nowIso } from '@/lib/server/db';
 import { getSession, json, fail, handle } from '@/lib/server/auth';
-import { cleanRequest, cleanQuick, isInvalid, newIds, attachFiles, fileInfos, publicRequest, writeRequestDoc } from '@/lib/server/requests';
+import { cleanRequest, cleanQuick, isInvalid, newIds, attachFiles, fileInfos, refReqsOk, publicRequest, writeRequestDoc } from '@/lib/server/requests';
 import { pickFolder, ensureRequestFolders } from '@/lib/server/storage';
 import { findPerson } from '@/lib/server/users';
 import { logEvent } from '@/lib/server/events';
@@ -19,6 +19,7 @@ export const POST = handle(async (req) => {
   try {
     d = body.kind === 'quick' ? cleanQuick(body) : cleanRequest(body);
     d.refFiles = await fileInfos(db, d.refFiles, { uid: session.uid, isAdmin: session.isAdmin });
+    if (d.refReqs?.length) d.refReqs = await refReqsOk(db, d.refReqs); // 참고 프로젝트 (12-11)
   } catch (e) { if (isInvalid(e)) return fail('invalid', e.message); throw e; }
   const self = d.dept === session.user.dept && d.name === session.label;
   const owner = self ? session.user : await findPerson(db, d.dept, d.name);

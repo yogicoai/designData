@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import { RefImg, Tag } from './ui';
 import { MarksBlock } from './MarkEditor';
 import { FileList } from './Attach';
+import { RefList } from './RefProjects';
 import { sanitizeHtml } from '@/lib/client/sanitize';
 import { formOf, aimLabel, copyRows, stampText, PAGE_URL } from '@/lib/shared/forms';
 import { fmt } from '@/lib/shared/dates';
@@ -60,7 +61,7 @@ function PlanDoc({ r, onZoom }) {
   return <div ref={ref} className={'doc doc-view doc-panel' + (r.planHtml ? '' : ' plain')} />;
 }
 
-export default function RequestBody({ r, toast, onZoom }) {
+export default function RequestBody({ r, toast, onZoom, rowMap, onOpen }) {
   const cfg = formOf(r.team);
   const quick = r.kind === 'quick';
   const total = (r.items || []).reduce((a, x) => a + (Number(x.qty) || 0), 0);
@@ -139,6 +140,13 @@ export default function RequestBody({ r, toast, onZoom }) {
           )}
           {!src && <FileList files={r.refFiles} toast={toast} />}
           {r.ref && <div className="memo" style={{ marginTop: !src && r.refFiles?.length ? 10 : 0 }}>{linkify(r.ref)}</div>}
+        </div>
+      )}
+      {/* 참고 프로젝트 (12-11) — 진행했던 요청 링크. 누르면 그 요청이 열림 */}
+      {!!r.refReqs?.length && (
+        <div className="fp-sec" id="d-refreqs">
+          <h4>{`참고 프로젝트 ${r.refReqs.length}개`}</h4>
+          <RefList ids={r.refReqs} rowMap={rowMap} onOpen={onOpen} />
         </div>
       )}
     </div>

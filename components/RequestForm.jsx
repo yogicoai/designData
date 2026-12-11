@@ -16,6 +16,7 @@ import { DEPTS, MAX_IMG, MAX_TEAMS, TEAM_MAP, fileIdsIn, teamsOf, dropOldTpl } f
 import { MAX_FILES, isImageFile } from '@/lib/shared/files';
 import { useAttach, attachOf, droppedFiles, busyText, FileRows } from './Attach';
 import TeamPicker from './TeamPicker';
+import { RefPicker } from './RefProjects';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
 import { chList } from '@/lib/shared/model';
 import { formOf, sameCopy, typeOk, chipList, PAPER_SIZES, FIXED_SIZE, heroText, chKind, chEtc, copyFields, copyJoin, COPY_ETC, copyOn, copyReq, copyMiss, hasDev, needsDev, chipApps, cleanChips, PAGE_URL, urlForm, urlFormReq } from '@/lib/shared/forms';
@@ -23,7 +24,7 @@ import { josa } from '@/lib/shared/josa';
 import { bizDays, todayStr, fmt, pad } from '@/lib/shared/dates';
 
 /* copy = 불러온 원래 글(그대로 두면 그대로 보냄) · cp = 기획안 고정 칸 { main, sub, … } (12-09) */
-const EMPTY = { team: '', teams: [], place: '', dept: '', name: '', etc: false, title: '', type: '', channels: [], channelEtc: '', url: '', goal: '', target: '', copy: '', cp: {}, draft: '', live: '', urgent: '', meet: false, files: '', ref: '' };
+const EMPTY = { team: '', teams: [], place: '', dept: '', name: '', etc: false, title: '', type: '', channels: [], channelEtc: '', url: '', goal: '', target: '', copy: '', cp: {}, draft: '', live: '', urgent: '', meet: false, files: '', ref: '', refReqs: [] };
 const TEXT_KEYS = ['place', 'title', 'channelEtc', 'url', 'goal', 'target', 'copy', 'draft', 'live', 'urgent', 'files', 'ref'];
 const personLabel = (p) => `${p.name} ${p.title}`;
 /* 임시저장에 적은 게 있는지 — 팀 · 요청 유형 · 노출 채널(대상 시스템)만 골라 두고 닫은 건 다음에 열 때 안 이어 씀
@@ -32,7 +33,7 @@ const personLabel = (p) => `${p.name} ${p.title}`;
 const DRAFT_TEXT = ['title', 'url', 'goal', 'target', 'copy', 'plan', 'live', 'draft', 'urgent', 'files', 'ref', 'place', 'channelEtc'];
 // 기획 글은 planHtml 에만 남을 때가 있음(예전 양식을 걷어 낸 임시저장은 plan 을 비움) — 그 글자도 셈
 const htmlText = (h) => String(h || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ').trim();
-const draftFilled = (d) => !!d && (DRAFT_TEXT.some((k) => String(d[k] || '').trim()) || !!htmlText(d.planHtml) || /<img/i.test(d.planHtml || '') || !!(d.items?.length || d.refImages?.length || d.refFiles?.length || d.products?.length));
+const draftFilled = (d) => !!d && (DRAFT_TEXT.some((k) => String(d[k] || '').trim()) || !!htmlText(d.planHtml) || /<img/i.test(d.planHtml || '') || !!(d.items?.length || d.refImages?.length || d.refFiles?.length || d.refReqs?.length || d.products?.length));
 let keySeq = 0;
 const nextKey = () => 'k' + ++keySeq;
 /* 기획안 필수 칸(12-09 메인 타이틀 · 서브 타이틀 · 기간) — 칸 id = 'cp-' + 칸 key */
@@ -102,6 +103,7 @@ function fromData(d) {
   f.type = cfg.types.includes(d.type) || cfg.typesOld?.includes(d.type) ? d.type : ''; // 예전 VMD 유형 — 그 요청을 고칠 때만 칩으로 보임 (12-11)
   f.channels = cleanChips(cfg.chips, d.channels); // 예전 값(legacy) · dash 화면 이름도 그대로 (12-10)
   f.meet = !!d.meet;
+  f.refReqs = Array.isArray(d.refReqs) ? d.refReqs.filter((x) => typeof x === 'string') : []; // 참고 프로젝트 (12-11)
   f.cp = copyFields(cfg.copy, f.copy); // 저장된 글 → 기획안 고정 칸 (12-09)
   return f;
 }
@@ -113,7 +115,7 @@ const fitTa = (el) => {
   el.style.height = Math.min(360, el.scrollHeight + el.offsetHeight - el.clientHeight) + 'px';
 };
 
-export default function RequestForm({ active, openN, me, roster, editing, seed, onBack, onHas, onCancelEdit, onEditSaved, onSent, toast, onZoom }) {
+export default function RequestForm({ active, openN, me, roster, rows, rowMap, editing, seed, onBack, onHas, onCancelEdit, onEditSaved, onSent, toast, onZoom }) {
   const dkey = useMemo(() => draftKey(DRAFT_KEY, me.uid), [me.uid]); // 사람마다 (12-10)
   const [f, setF] = useState(EMPTY);
   const [items, setItems] = useState([]);
@@ -164,7 +166,7 @@ export default function RequestForm({ active, openN, me, roster, editing, seed, 
   const firstBad = steps.findIndex((s) => badStep(s.k));
   const reach = firstBad < 0 ? steps.length - 1 : firstBad; // 빠진 칸 없이 채운 데까지
   // 적은 게 있는지 — 팀 · 요청 유형 · 노출 채널(대상 시스템)만 고른 건 안 셈(12-10). 고른 것은 적은 게 있을 때 같이 저장됨
-  const dirty = !!(f.title.trim() || (f.url || '').trim() || f.goal.trim() || f.target.trim() || cpHas || f.live || f.draft || f.files.trim() || f.ref.trim() || f.channelEtc?.trim() || f.place?.trim() || items.length || refImgs.length || at.files.length || hasPlan);
+  const dirty = !!(f.title.trim() || (f.url || '').trim() || f.goal.trim() || f.target.trim() || cpHas || f.live || f.draft || f.files.trim() || f.ref.trim() || f.channelEtc?.trim() || f.place?.trim() || items.length || refImgs.length || at.files.length || (f.refReqs || []).length || hasPlan);
 
   /* 입력값 → 저장할 요청서 본문 */
   const readForm = useCallback(() => {
@@ -181,6 +183,7 @@ export default function RequestForm({ active, openN, me, roster, editing, seed, 
       refFiles: at.files.filter((x) => x.id).map(({ id, name, size }) => ({ id, name, size })),
       marks: marks.filter((m) => refImgs.some((x) => x.id && '/api/files/' + x.id === m.src)),
       draft: f.draft, live: f.live, urgent: f.urgent.trim(), meet: f.meet, files: f.files.trim(), ref: f.ref.trim(),
+      ...(cfg.refProjects ? { refReqs: f.refReqs || [] } : {}), // 참고 프로젝트 — 양식에 있을 때만 보냄(안 보내면 서버가 원래 값 그대로, 12-11)
     };
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, [f, items, at.imgs, at.files, marks, cfg]);
@@ -518,7 +521,7 @@ export default function RequestForm({ active, openN, me, roster, editing, seed, 
     ['date', '일정', <><b>{`${cfg.live.short} ${fmt(f.live)}`}</b><span>{[f.draft && `${cfg.draft.short} ${fmt(f.draft)}`, n != null && n >= 0 && `영업일 ${n}일 남음`, f.meet && '미팅 희망'].filter(Boolean).join(' · ')}</span>{tight && f.urgent.trim() && <span>{`촉박한 이유: ${f.urgent.trim()}`}</span>}</>],
     // 참고 자료는 기획 단계 안에 있음 (12-09) — [고치기]는 기획 단계로
     // 디자인 · VMD 의 파일 · 링크는 위 '기획' 줄(기획안 · 원본 자료)에서 셈
-    ['ref', '자료', <span>{[refImgs.length && `이미지 ${refImgs.length}장`, !src && at.files.length && `파일 ${at.files.length}개`, marks.length && `위치 표시 ${marks.length}곳`, !src && f.files.trim() && '링크 있음', f.ref.trim() && '설명 있음'].filter(Boolean).join(' · ') || '없음'}</span>, 'plan'],
+    ['ref', '자료', <span>{[refImgs.length && `이미지 ${refImgs.length}장`, !src && at.files.length && `파일 ${at.files.length}개`, marks.length && `위치 표시 ${marks.length}곳`, !src && f.files.trim() && '링크 있음', f.ref.trim() && '설명 있음', cfg.refProjects && f.refReqs?.length && `참고 프로젝트 ${f.refReqs.length}개`].filter(Boolean).join(' · ') || '없음'}</span>, 'plan'],
   ];
 
   /* 기획 단계 아래쪽 — 자유 글 편집기 · 참고 자료.
@@ -592,6 +595,10 @@ export default function RequestForm({ active, openN, me, roster, editing, seed, 
       </div>
       <div className="f full"><label htmlFor="f-ref">{cfg.refs.desc}</label>
         <textarea id="f-ref" style={{ minHeight: 64 }} placeholder={cfg.refPh} value={f.ref} onChange={(e) => set('ref', e.target.value)} /></div>
+      {/* 참고 프로젝트 (12-11) — 진행했던 요청을 링크로. 파일은 복사하지 않음 */}
+      {cfg.refProjects && <div className="f full" id="f-refreqs"><span className="lbl">참고 프로젝트<small className="opt">선택</small></span>
+        <p className="hint hint-long">예전에 진행한 요청을 골라 두면, 담당자가 눌러서 그 요청과 시안을 바로 볼 수 있어요.</p>
+        <RefPicker value={f.refReqs || []} onChange={(v) => set('refReqs', v)} rows={rows || []} rowMap={rowMap} selfId={editing?.id || ''} /></div>}
       {!src && <div className="f full"><label htmlFor="f-files">기획안 · 원본 자료 링크</label>
         <textarea id="f-files" style={{ minHeight: 64 }} placeholder={cfg.filesPh} value={f.files} onChange={(e) => set('files', e.target.value)} /></div>}
     </Fragment>

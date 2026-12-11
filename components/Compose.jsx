@@ -51,7 +51,7 @@ function Sent({ r, me, toast, onAgain, onOpen }) {
   );
 }
 
-export default function Compose({ compose, me, roster, editing, onClose, onCancelEdit, onEditSaved, onSubmitted, onOpen, toast, onZoom }) {
+export default function Compose({ compose, me, roster, rows, rowMap, editing, onClose, onCancelEdit, onEditSaved, onSubmitted, onOpen, toast, onZoom }) {
   const active = !!compose;
   const [mode, setMode] = useState(''); // '' 고르기 · quick · project
   const [back, setBack] = useState(false); // 뒤로 가는 중인지 (화면이 넘어가는 방향)
@@ -80,7 +80,7 @@ export default function Compose({ compose, me, roster, editing, onClose, onCance
 
   const title = editing ? '요청서 고치기' : mode === 'quick' ? '간단 요청' : mode === 'project' ? '프로젝트 요청' : '업무 요청하기';
   // openN = 팝업을 열 때마다 바뀜(닫으면 없음) — 팀만 골라 두고 닫은 요청서는 새로 열 때 팀을 비움 (12-10)
-  const shared = { me, roster, onCancelEdit, onEditSaved, onSent, onBack: toChoose, toast, onZoom, openN: compose?.n };
+  const shared = { me, roster, rows, rowMap, onCancelEdit, onEditSaved, onSent, onBack: toChoose, toast, onZoom, openN: compose?.n };
   return (
     <div className={'drawer form-pop' + (mode === 'project' && !sent ? ' is-project' : '')} role="dialog" aria-modal="true" aria-label={editing ? '요청서 고치기' : '업무 요청하기'} tabIndex={-1} ref={boxRef}>
       <div className="dh-bar">

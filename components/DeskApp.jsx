@@ -468,6 +468,8 @@ export default function DeskApp() {
           compose={compose}
           me={me}
           roster={data.roster}
+          rows={rows}
+          rowMap={rowMap}
           editing={editing}
           onClose={closeCompose}
           onCancelEdit={cancelEdit}
@@ -497,6 +499,8 @@ export default function DeskApp() {
               toast={toast}
               onZoom={zoomTo}
               onExport={onExport}
+              rowMap={rowMap}
+              onOpen={openDrawer}
             />
           )}
         </div>

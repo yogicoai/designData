@@ -43,8 +43,9 @@ export default function NoticeBell({ notices, onOpen, onReadAll }) {
               ))}
             </ul>
           ) : (
-            <div className="bell-empty">아직 받은 알림이 없어요</div>
+            <div className="bell-empty">새 알림이 없어요</div>
           )}
+          <p className="bell-foot hint-long">{'확인한 알림은 하루가 지나면 여기서 사라져요.\n확인 전인 알림은 30분마다 다시 알려 드려요.'}</p>
         </div>
       )}
     </div>

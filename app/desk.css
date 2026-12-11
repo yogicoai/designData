@@ -2056,3 +2056,34 @@ a.af-name:hover { color: var(--brand-ink); text-decoration: underline; }
 .dl-url > span { font-weight: 600; }
 .dl-url a { color: var(--brand-ink); word-break: break-all; }
 .dl-url b { font-weight: 500; word-break: break-all; }
+
+/* 참고 프로젝트 (12-11 VMD) — 진행했던 요청 링크. 요청서 고르기 · 상세 줄 (.rp- 는 리포트라 rfp-) */
+.rfp { display: grid; gap: 10px; justify-items: start; }
+.rfp-sel { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; width: 100%; }
+.rfp-sel li { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 8px 6px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 14px; }
+.rfp-sel li .ico { color: var(--brand); flex: none; }
+.rfp-sel .rfp-t { flex: 1; min-width: 0; font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rfp-sel small { flex: none; font-size: 12.5px; color: var(--muted); }
+.rfp-sel .x { flex: none; width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--fill-2); color: var(--muted); font-size: 12px; cursor: pointer; }
+.rfp-sel .x:hover { background: var(--warn-soft); color: var(--warn-ink); }
+.rfp-sel.view li { padding: 0; border: 0; min-height: 0; background: none; }
+.rfp-sel.view li.gone { color: var(--faint); gap: 8px; }
+.rfp-sel.view li.gone .rfp-t { color: var(--faint); font-weight: 500; }
+.rfp-go { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 42px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.rfp-go:hover { border-color: var(--brand); background: var(--brand-soft); }
+.rfp-go .rfp-t { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--brand) 45%, transparent); text-underline-offset: 3px; }
+.rfp-open { height: 40px; }
+.rfp-pan { width: 100%; display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #F9FAFB; }
+.rfp-q { width: 100%; height: 40px; padding: 0 12px; border: 1px solid #C9CFD6; border-radius: 10px; font: inherit; font-size: 14px; background: #fff; }
+.rfp-q:focus { outline: 2px solid var(--brand); outline-offset: -1px; border-color: transparent; }
+.rfp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 300px; overflow-y: auto; }
+.rfp-list button { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 10px; width: 100%; padding: 8px 12px; border: 1px solid transparent; border-radius: 10px; background: #fff; font: inherit; text-align: left; cursor: pointer; }
+.rfp-list button:hover:not(:disabled) { border-color: var(--brand); background: var(--brand-soft); }
+.rfp-list button:disabled { opacity: .5; cursor: not-allowed; }
+.rfp-list .rfp-t { grid-column: 1; font-size: 14px; font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rfp-list small { grid-column: 1; font-size: 12.5px; color: var(--muted); }
+.rfp-list em { grid-column: 2; grid-row: 1 / 3; align-self: center; font-style: normal; font-size: 12.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.rfp-list em.done { color: var(--s-done-ink, #17754A); }
+.rfp-note, .rfp-none { margin: 0; font-size: 12.5px; color: var(--muted); }
+.rfp-none { padding: 10px 2px; font-size: 13.5px; }
+.bell-foot { margin: 4px 0 2px; padding: 8px 12px 6px; border-top: 1px solid var(--line-3); font-size: 11.5px; line-height: 1.55; color: var(--faint); white-space: pre-line; } /* 알림함 아래 안내 (12-11) */

@@ -1,7 +1,7 @@
 import { after } from 'next/server';
 import { getDb, nowIso } from '@/lib/server/db';
 import { getSession, json, fail, handle } from '@/lib/server/auth';
-import { cleanRequest, cleanQuick, isInvalid, attachFiles, fileInfos, removeRequestFiles, publicRequest, writeRequestDoc } from '@/lib/server/requests';
+import { cleanRequest, cleanQuick, isInvalid, attachFiles, fileInfos, refReqsOk, removeRequestFiles, publicRequest, writeRequestDoc } from '@/lib/server/requests';
 import { statusOf, stageOf, sentRound, pendingRevs, roundWord } from '@/lib/shared/model';
 import { josa } from '@/lib/shared/josa';
 import { editSay, editSummary } from '@/lib/shared/history';
@@ -86,6 +86,7 @@ export const PATCH = handle(async (req, { params }) => {
     try {
       d = r.kind === 'quick' ? cleanQuick(input, r) : cleanRequest(input, r);
       d.refFiles = await fileInfos(db, d.refFiles, { rid: id, uid: session.uid, isAdmin: session.isAdmin });
+      if (d.refReqs?.length && JSON.stringify(d.refReqs) !== JSON.stringify(r.refReqs || [])) d.refReqs = await refReqsOk(db, d.refReqs); // 참고 프로젝트 — 바꿨을 때만 확인 (12-11)
     } catch (e) { if (isInvalid(e)) return fail('invalid', e.message); throw e; }
     const changes = diffRequest(r, d);
     const now = nowIso();

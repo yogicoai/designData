@@ -25,6 +25,7 @@ self.addEventListener('push', (e) => {
     icon: '/icons/icon-192.png',
     tag: d.tag || undefined,
     renotify: !!d.tag,
+    requireInteraction: true, // 누르거나 닫을 때까지 화면에 남음 (12-11 사용자: "확인할 때까지 뜨게")
     lang: 'ko',
     data: { url: d.url || '/' },
   }));
