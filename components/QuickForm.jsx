@@ -10,7 +10,7 @@ import { Icon, RefImg } from './ui';
 import { api, deleteFile } from '@/lib/client/api';
 import { store, QUICK_KEY, draftKey } from '@/lib/client/store';
 import { DEPTS, teamsOf } from '@/lib/shared/constants';
-import { PAGE_URL, urlQuick } from '@/lib/shared/forms';
+import { PAGE_URL, urlQuick, urlQuickReq } from '@/lib/shared/forms';
 import { useAttach, attachOf, droppedFiles, hasFiles, busyText, FileRows } from './Attach';
 import TeamPicker from './TeamPicker';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
@@ -58,7 +58,8 @@ export default function QuickForm({ active, openN, me, roster, editing, onBack, 
   const fileRef = useRef(null);
   const today = todayStr();
   const showSplit = !!(extra.where || extra.now || extra.change || ai);
-  const urlNeed = urlQuick(teams);
+  const urlShow = urlQuick(teams); // 개발을 고르면 보임
+  const urlNeed = urlQuickReq(teams); // 필수인지 (12-11 선택)
 
   /* 쓰던 내용 임시 저장 + 고르는 화면에 '이어서 쓰기' 알림 — 팀 · 날짜만 고른 건 안 셈(적은 게 있을 때 같이 저장) */
   const dirty = !!(text.trim() || title.trim() || url.trim() || extra.where || extra.now || extra.change || imgs.length || at.files.length);
@@ -221,7 +222,7 @@ export default function QuickForm({ active, openN, me, roster, editing, onBack, 
         </div>
 
         {/* 수정할 페이지 URL (12-10) — 개발을 고르면 필수. 개발을 빼도 적어 둔 글은 남아 보임 */}
-        {(urlNeed || url.trim()) && (
+        {(urlShow || url.trim()) && (
           <div className={'f' + (err.url ? ' invalid' : '')}>
             <label htmlFor="q-url">{PAGE_URL.label}{urlNeed ? <span className="req">*</span> : <small className="opt">선택</small>}</label>
             <textarea id="q-url" className="url-ta" value={url} placeholder={PAGE_URL.ph} onChange={(e) => { setUrl(e.target.value); if (err.url) setErr({}); }} />
