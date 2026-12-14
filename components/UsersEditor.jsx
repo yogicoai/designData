@@ -37,6 +37,42 @@ export default function UsersEditor({ roster, me, onClose, onSaved, toast }) {
     setTimeout(() => document.getElementById('u-name-' + k)?.focus(), 0);
   };
 
+  /* [대시보드와 맞추기] — 대시보드 직원 명단(이름 · 직급 · 부서)을 같은 이메일 줄에 채우고, 없는 사람은 새 줄로. 저장은 [저장]을 눌러야 */
+  const [syncing, setSyncing] = useState(false);
+  async function fromDash() {
+    setSyncing(true); setMsg('');
+    try {
+      const j = await api('/api/users/dash');
+      const next = [...rows];
+      let added = 0, updated = 0;
+      const odd = [];
+      const seen = new Set();
+      for (const a of j.accounts || []) {
+        const em = normEmail(a.id); if (!em) continue;
+        seen.add(em);
+        const dept = DEPTS.includes(a.dept) ? a.dept : '';
+        if (a.dept && !dept) odd.push(`${a.name || em}(${a.dept})`);
+        const i = next.findIndex((x) => normEmail(x.email) === em);
+        if (i >= 0) {
+          const cur = next[i];
+          const patch = { ...(a.name && a.name !== cur.name ? { name: a.name } : {}), ...(a.title && a.title !== cur.title ? { title: a.title } : {}), ...(dept && dept !== cur.dept ? { dept } : {}) };
+          if (Object.keys(patch).length) { next[i] = { ...cur, ...patch }; updated++; }
+        } else if (a.active) {
+          next.push({ _k: key(), id: '', name: a.name, title: a.title, dept, email: em, staff: '' }); added++;
+        }
+      }
+      const notIn = next.filter((x) => x.id && x.email && EMAIL_RE.test(x.email) && x.email.includes('@') && !seen.has(normEmail(x.email))).map((x) => x.name);
+      setRows(next);
+      const lines = [`대시보드 ${(j.accounts || []).length}명과 맞췄어요 — ${updated}명 고침 · ${added}명 추가.`];
+      if (odd.length) lines.push(`부서 이름이 데스크 부서와 달라 부서는 그대로 둔 사람: ${odd.join(', ')}`);
+      if (notIn.length) lines.push(`데스크에만 있고 대시보드엔 없는 사람: ${notIn.join(', ')}`);
+      lines.push('아래 [저장]을 눌러야 반영돼요.');
+      setMsg(lines.join('\n'));
+    } catch (e) {
+      setMsg(e?.message || '대시보드 명단을 읽지 못했어요.');
+    } finally { setSyncing(false); }
+  }
+
   function applyBulk() {
     const bad = [];
     let added = 0, updated = 0;
@@ -108,6 +144,7 @@ export default function UsersEditor({ roster, me, onClose, onSaved, toast }) {
       <div className="dsec">
         <div className="u-tools">
           <input type="text" placeholder="이름 · 부서 · 이메일 검색" aria-label="계정 검색" value={q} onChange={(e) => setQ(e.target.value)} />
+          {me?.dash && <button type="button" className="btn sm" onClick={fromDash} disabled={syncing}>{syncing ? '읽는 중…' : '대시보드와 맞추기'}</button>}
           <button type="button" className="btn sm" onClick={add}>사람 추가</button>
           <button type="button" className="btn sm" onClick={() => setBulk(bulk === null ? '' : null)}>{bulk === null ? '여러 명 붙여 넣기' : '붙여 넣기 닫기'}</button>
         </div>
@@ -139,7 +176,7 @@ export default function UsersEditor({ roster, me, onClose, onSaved, toast }) {
                   <option value={MASTER}>전체 (마스터)</option>
                 </select>
                 <span className="u-act">
-                  {p.id && !p.removed && p.email && (
+                  {p.id && !p.removed && p.email && !me?.dash && (
                     <button type="button" className="linkbtn" onClick={() => reset(p)} disabled={self} title={self ? '내 비밀번호는 계정 메뉴에서 바꿔요' : ''}>
                       {armed === p._k ? '한 번 더 누르면 초기화' : '비밀번호 초기화'}
                     </button>

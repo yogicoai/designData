@@ -79,7 +79,7 @@ export default function AccountMenu({ me, push, onPush, install, onInstall, hint
               <Icon name="palette" size={17} />{ownsColor(me.staff) ? '일정표 색 · 내 대표 색' : '일정표 색'}<i className="acct-sw" style={{ '--c': me.color || (me.staff && me.staff !== '전체' ? teamColor(me.staff) : '#3FA6D3') }} aria-hidden="true" />
             </button>
           )}
-          <button type="button" role="menuitem" className="acct-item" onClick={pick(onPassword)}><Icon name="key" size={17} />비밀번호 바꾸기</button>
+          {!me.dash && <button type="button" role="menuitem" className="acct-item" onClick={pick(onPassword)}><Icon name="key" size={17} />비밀번호 바꾸기</button>}
           {me.isAdmin && <button type="button" role="menuitem" className="acct-item" onClick={pick(onUsers)}><Icon name="team" size={17} />계정 관리</button>}
           <button type="button" role="menuitem" className="acct-item" onClick={pick(onLogout)}><Icon name="logout" size={17} />로그아웃</button>
         </div>

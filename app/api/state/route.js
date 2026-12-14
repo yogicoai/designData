@@ -1,4 +1,5 @@
 import { getDb } from '@/lib/server/db';
+import { dashEnabled } from '@/lib/server/dash';
 import { getSession, json, handle, fail, TEMP_PASSWORD } from '@/lib/server/auth';
 import { publicRequest } from '@/lib/server/requests';
 import { rosterOf } from '@/lib/server/users';
@@ -25,6 +26,7 @@ export const GET = handle(async (req) => {
     staff: session.staff,
     isAdmin: session.isAdmin,
     storage: store().kind,
+    dash: dashEnabled(), // 대시보드 비밀번호로 로그인 — 비밀번호 바꾸기 · 초기화 버튼 숨김
     vapid: vapidPublic(),
     ai: aiEnabled(), // 간단 요청 'AI로 정리하기' 버튼
     site: process.env.SITE_URL || '', // Flow 에 붙일 요청 링크의 주소 (비우면 지금 연 주소)
