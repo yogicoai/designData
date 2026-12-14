@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react';
 import { api } from '@/lib/client/api';
 import { Icon } from './ui';
-import { DEPTS } from '@/lib/shared/constants';
+import { DEPTS, deptFromDash } from '@/lib/shared/constants';
 import { STAFF_TEAMS, MASTER, EMAIL_RE, normEmail } from '@/lib/shared/users';
 import { fmtKst } from '@/lib/shared/dates';
 
@@ -50,7 +50,7 @@ export default function UsersEditor({ roster, me, onClose, onSaved, toast }) {
       for (const a of j.accounts || []) {
         const em = normEmail(a.id); if (!em) continue;
         seen.add(em);
-        const dept = DEPTS.includes(a.dept) ? a.dept : '';
+        const dept = deptFromDash(a.dept);
         if (a.dept && !dept) odd.push(`${a.name || em}(${a.dept})`);
         const i = next.findIndex((x) => normEmail(x.email) === em);
         if (i >= 0) {
