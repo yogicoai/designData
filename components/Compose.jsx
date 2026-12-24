@@ -57,6 +57,7 @@ export default function Compose({ compose, me, roster, rows, rowMap, editing, on
   const [back, setBack] = useState(false); // 뒤로 가는 중인지 (화면이 넘어가는 방향)
   const [sent, setSent] = useState(null); // 방금 보낸 요청
   const [seed, setSeed] = useState(null); // 간단 → 프로젝트로 옮겨 쓸 내용
+  const [qSeed, setQSeed] = useState(null); // 프로젝트 → 간단으로 넘길 팀
   const [has, setHas] = useState({ quick: false, project: false }); // 쓰던 내용이 있는지
   const boxRef = useRef(null);
   const editKind = editing ? (editing.orig.kind === 'quick' ? 'quick' : 'project') : '';
@@ -76,6 +77,8 @@ export default function Compose({ compose, me, roster, rows, rowMap, editing, on
   const onSent = (r) => { setSent(r); onSubmitted(r); };
   /* 간단 요청에서 'AI: 프로젝트 요청이 더 맞아요' → 프로젝트 요청서로 옮겨 쓰기 */
   const toProject = (v) => { setSeed({ ...v, n: Date.now() }); pick('project'); };
+  /* 프로젝트 요청서의 VMD 안내에서 [간단 요청] → 고른 팀을 그대로 가지고 간단 요청으로 */
+  const toQuick = (teams) => { setQSeed({ teams, n: Date.now() }); pick('quick'); };
   const setHasOf = (k) => (v) => setHas((c) => (c[k] === v ? c : { ...c, [k]: v }));
 
   const title = editing ? '요청서 고치기' : mode === 'quick' ? '간단 요청' : mode === 'project' ? '프로젝트 요청' : '업무 요청하기';
@@ -89,10 +92,10 @@ export default function Compose({ compose, me, roster, rows, rowMap, editing, on
       </div>
       {!mode && !sent && <div className={'wz-slot wz-in' + (back ? ' back' : '')}><Choose has={has} onPick={pick} /></div>}
       <div className="wz-slot wz-in" hidden={mode !== 'quick' || !!sent}>
-        <QuickForm key={editKind === 'quick' ? editing.id : 'new'} active={active && mode === 'quick' && !sent} editing={editKind === 'quick' ? editing : null} onHas={setHasOf('quick')} onToProject={toProject} {...shared} />
+        <QuickForm key={editKind === 'quick' ? editing.id : 'new'} active={active && mode === 'quick' && !sent} editing={editKind === 'quick' ? editing : null} onHas={setHasOf('quick')} onToProject={toProject} seed={qSeed} {...shared} />
       </div>
       <div className="wz-slot wz-in" hidden={mode !== 'project' || !!sent}>
-        <RequestForm active={active && mode === 'project' && !sent} editing={editKind === 'project' ? editing : null} seed={seed} onHas={setHasOf('project')} {...shared} />
+        <RequestForm active={active && mode === 'project' && !sent} editing={editKind === 'project' ? editing : null} seed={seed} onHas={setHasOf('project')} onToQuick={toQuick} {...shared} />
       </div>
       {sent && <div className="wz-slot wz-in"><Sent r={sent} me={me} toast={toast} onAgain={() => { setSent(null); setBack(true); setMode(''); }} onOpen={onOpen} /></div>}
     </div>

@@ -5,7 +5,7 @@ import { cleanReview, isInvalid, writeRequestDoc } from '@/lib/server/requests';
 import { logEvent, diffReview } from '@/lib/server/events';
 import { notifyOwner } from '@/lib/server/push';
 import { requesterCompletes } from '@/lib/shared/revs';
-import { stageOf, statusLabel, isAcked, turnAuto, roundWord } from '@/lib/shared/model';
+import { stageOf, statusLabel, isAcked, turnAuto, roundWord, liveWord } from '@/lib/shared/model';
 import { LEGACY, STAGE_PICK } from '@/lib/shared/constants';
 import { trackCtx } from '@/lib/server/track';
 
@@ -47,11 +47,11 @@ export const PUT = handle(async (req, { params }) => {
   const body = (await req.json().catch(() => null)) || {};
   const stage = STAGE_PICK.includes(body.stage) ? body.stage : '';
   if (stage) body.status = stage === 'check' ? 'progress' : stage;
-  let d;
-  try { d = cleanReview(body); } catch (e) { if (isInvalid(e)) return fail('invalid', e.message); throw e; }
   const db = await getDb();
   const r = await db.collection('requests').findOne({ _id: id });
   if (!r) return fail('not_found', '요청서를 찾을 수 없어요.', 404);
+  let d;
+  try { d = cleanReview(body, liveWord(r)); } catch (e) { if (isInvalid(e)) return fail('invalid', e.message); throw e; }
   const whole = await db.collection('reviews').findOne({ _id: id });
   const c = trackCtx(r, whole, body.track);
   const T = c.R; // 이 팀만 떼어 본 요청

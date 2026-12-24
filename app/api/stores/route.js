@@ -1,10 +1,8 @@
 import { getSession, json, handle } from '@/lib/server/auth';
-import { syncStores } from '@/lib/server/stores';
-import { formOf } from '@/lib/shared/forms';
+import { liveStores } from '@/lib/server/stores';
 
-/* 지금 운영 중인 오프라인 매장 (12-11) — VMD 요청서 '오프라인 매장' 줄. live = 매장 DB 에서 읽었는지(false 면 12-11 에 읽어 둔 이름) */
+/* 지금 운영 중인 오프라인 매장 이름 (12-11) — VMD 요청서의 매장 고르기. 매장 DB 를 못 읽으면 빈 목록(화면이 forms.js 의 STORES 를 씀) */
 export const GET = handle(async () => {
   const session = await getSession(); // 로그인한 사람만
-  const list = await syncStores();
-  return json(session, { stores: formOf('VMD').byChannel['오프라인 매장'].map((x) => x.k), live: !!list });
+  return json(session, { stores: (await liveStores()) || [] });
 });

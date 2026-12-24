@@ -4,10 +4,11 @@
    - 촉박 · 간단 같은 표시는 아이콘 + 글자 (빨강은 촉박 · 기한 지남에만) */
 import { Chip, Tag } from './ui';
 import { teamColor } from '@/lib/shared/constants';
-import { leadOf } from '@/lib/shared/forms';
+import { leadOf, typeText } from '@/lib/shared/forms';
 import { fmt, bizDays } from '@/lib/shared/dates';
-import { isDropped, statusLabel, sentRound, roundTitle, LIVE_BY_STAFF } from '@/lib/shared/model';
+import { isDropped, statusLabel, sentRound, roundTitle, liveWord, LIVE_BY_STAFF } from '@/lib/shared/model';
 import { isSplit, tracksOf, trackR } from '@/lib/shared/track';
+import { josa } from '@/lib/shared/josa';
 
 /* 남은 날 — 끝났거나(완료) 멈춘(보류 · 취소 · 철회) 요청은 촉박 · 지남으로 보지 않음 */
 export function timeLeft(x) {
@@ -20,10 +21,11 @@ export function timeLeft(x) {
 export function ReqTags({ x, brief }) {
   const { r, rv, s } = x;
   const { late, tight, n } = timeLeft(x);
+  const w = liveWord(r); // VMD 요청은 '도착'
   return (
     <>
-      {late && <Tag ic="clock" title="라이브 날짜가 지났어요">지남</Tag>}
-      {tight && <Tag ic="clock" title={n === 0 ? '라이브가 오늘이에요' : `라이브까지 영업일 ${n}일 남았어요`}>촉박</Tag>}
+      {late && <Tag ic="clock" title={`${w} 날짜가 지났어요`}>지남</Tag>}
+      {tight && <Tag ic="clock" title={n === 0 ? `${josa(w, '이')} 오늘이에요` : `${w}까지 영업일 ${n}일 남았어요`}>촉박</Tag>}
       {r.kind === 'quick' && <Tag ic="bolt" cls="q" title="간단 요청">간단</Tag>}
       {s === 'review' && r.meet && !rv.meeting && <Tag ic="team" cls="m" title="시작하기 전에 미팅을 원해요">미팅 희망</Tag>}
       {!brief && r.editedAt && <Tag ic="pencil" cls="e" title="요청서가 수정됐어요">수정됨</Tag>}
@@ -36,8 +38,10 @@ export function ReqTags({ x, brief }) {
   );
 }
 
-export function RowHead() {
-  return <div className="row head"><span>요청번호</span><span>프로젝트</span><span className="dept">요청자</span><span>시안</span><span>라이브</span><span>상태</span><span>담당</span></div>;
+/* 날짜 칸 이름 — 그 목록에 있는 요청에 맞춰 '라이브' · '도착'(VMD) · 섞였으면 둘 다 */
+export function RowHead({ list = [] }) {
+  const w = ['라이브', '도착'].filter((k) => list.some((x) => liveWord(x.r) === k)).join(' · ') || '라이브';
+  return <div className="row head"><span>요청번호</span><span>프로젝트</span><span className="dept">요청자</span><span>시안</span><span>{w}</span><span>상태</span><span>담당</span></div>;
 }
 
 export default function RequestRow({ x, onOpen }) {
@@ -45,10 +49,12 @@ export default function RequestRow({ x, onOpen }) {
   const { n, late } = timeLeft(x);
   const gone = isDropped(s);
   const teams = x.teams?.length ? x.teams : team ? [team] : [];
-  const left = s === 'done' ? '완료' : gone ? statusLabel(s) : s === 'hold' ? '보류' : late ? '지남' : n != null && n >= 0 ? `영업일 ${n}일` : x.tbd ? '완료 날짜' : '라이브';
+  const w = liveWord(r);
+  const pre = w === '라이브' ? '' : `${w} · `; // 여러 팀이 섞인 목록에서도 VMD 줄은 '도착'으로 (12-24)
+  const left = s === 'done' ? '완료' : gone ? statusLabel(s) : s === 'hold' ? '보류' : late ? `${pre}지남` : n != null && n >= 0 ? `${pre}영업일 ${n}일` : x.tbd ? '완료 날짜' : w;
   // 간단 요청은 '간단' 표시가 있으니 유형 글자를 또 쓰지 않음
-  const what = r.kind === 'quick' ? '' : [r.type, r.items?.length ? `산출물 ${r.items.length}종` : null].filter(Boolean).join(' · ');
-  const leftM = s === 'done' ? '라이브 완료' : gone || s === 'hold' ? '라이브' : late ? '라이브 지남' : n != null && n >= 0 ? `라이브 D-${n}` : x.tbd ? '완료 날짜' : '라이브';
+  const what = r.kind === 'quick' ? '' : [typeText(r), r.items?.length ? `산출물 ${r.items.length}종` : null].filter(Boolean).join(' · ');
+  const leftM = s === 'done' ? `${w} 완료` : gone || s === 'hold' ? w : late ? `${w} 지남` : n != null && n >= 0 ? `${w} D-${n}` : x.tbd ? '완료 날짜' : w;
   return (
     <button type="button" className={'row' + (s === 'done' || gone ? ' done' : '')} onClick={() => onOpen(r.id)}>
       <span className="no">{r.no || ''}</span>

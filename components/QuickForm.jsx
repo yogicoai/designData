@@ -28,7 +28,7 @@ const personLabel = (p) => `${p.name} ${p.title}`;
    고른 팀 · 날짜는 적은 게 있을 때 같이 저장 · 되살림 */
 const quickFilled = (d) => !!d && (['text', 'title', 'url', 'where', 'now', 'change'].some((k) => String(d[k] || '').trim()) || !!(d.refImages?.length || d.refFiles?.length));
 
-export default function QuickForm({ active, openN, me, roster, editing, onBack, onHas, onCancelEdit, onEditSaved, onSent, onToProject, toast, onZoom }) {
+export default function QuickForm({ active, openN, seed, me, roster, editing, onBack, onHas, onCancelEdit, onEditSaved, onSent, onToProject, toast, onZoom }) {
   const orig = editing?.orig;
   const dkey = useMemo(() => draftKey(QUICK_KEY, me.uid), [me.uid]);
   const saved = useRef(undefined);
@@ -75,6 +75,9 @@ export default function QuickForm({ active, openN, me, roster, editing, onBack, 
     setTeams((t) => (t.length ? [] : t)); setLive(''); setByStaff(false); setErr({});
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, [openN]);
+
+  /* 프로젝트 요청서의 안내(VMD)에서 넘어오면 거기서 고른 팀으로 — 쓰던 간단 요청에 팀이 있으면 그대로 */
+  useEffect(() => { if (seed?.teams?.length) setTeams((t) => (t.length ? t : seed.teams)); }, [seed?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (active) setMsg(''); }, [active]);
 

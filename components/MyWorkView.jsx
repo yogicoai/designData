@@ -63,7 +63,7 @@ export default function MyWorkView({ rows, me, loaded, onOpen }) {
         <section key={g.k} className="mw-group" style={stageVars(g.k)} aria-label={`${g.label} ${g.list.length}건`}>
           <h3><Icon name={g.icon} size={18} />{g.label}<span className="mono">{g.list.length}</span><small>{g.desc}</small></h3>
           <div className="rows">
-            <RowHead />
+            <RowHead list={g.list} />
             {g.list.map((x) => <RequestRow key={x.r.id} x={x} onOpen={onOpen} />)}
           </div>
         </section>

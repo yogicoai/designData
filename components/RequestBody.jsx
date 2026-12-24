@@ -7,7 +7,7 @@ import { MarksBlock } from './MarkEditor';
 import { FileList } from './Attach';
 import { RefList } from './RefProjects';
 import { sanitizeHtml } from '@/lib/client/sanitize';
-import { formOf, aimLabel, copyRows, stampText, PAGE_URL } from '@/lib/shared/forms';
+import { formOf, aimLabel, copyRows, stampText, typeText, itemName, itemFixed, itemQty, storeName, PAGE_URL } from '@/lib/shared/forms';
 import { fmt } from '@/lib/shared/dates';
 import { chList, LIVE_BY_STAFF } from '@/lib/shared/model';
 import { teamsOf } from '@/lib/shared/constants';
@@ -64,7 +64,9 @@ function PlanDoc({ r, onZoom }) {
 export default function RequestBody({ r, toast, onZoom, rowMap, onOpen }) {
   const cfg = formOf(r.team);
   const quick = r.kind === 'quick';
-  const total = (r.items || []).reduce((a, x) => a + (Number(x.qty) || 0), 0);
+  // 총 수량 — 전사 프로모션 POP 는 매장별 고정이라 뺌 (VMD)
+  const counted = (r.items || []).filter((x) => !itemFixed(x));
+  const total = counted.reduce((a, x) => a + (Number(x.qty) || 0), 0);
   // 위치 표시가 있는 이미지는 표시와 함께 크게 보이므로 작은 그림에서는 뺌
   const plainImgs = (r.refImages || []).filter((id) => !(r.marks || []).some((m) => m.src === '/api/files/' + id));
   const tl = teamsOf(r);
@@ -99,6 +101,23 @@ export default function RequestBody({ r, toast, onZoom, rowMap, onOpen }) {
   // 촉박 접수(요청 때 · 고칠 때 '일정이 촉박한 이유'를 적은 요청) — 희망 일정과 그 사유를 빨갛게, 사유는 일정 바로 아래 (12-09)
   const when = [r.draft ? `${cfg.draft.short} ${fmt(r.draft)}` : '', r.live ? `${cfg.live.short} ${fmt(r.live)}` : r.liveBy === 'staff' ? `완료 날짜 ${LIVE_BY_STAFF} (담당자가 정해요)` : ''].filter(Boolean).join(' · ');
   const urg = !!r.urgent;
+  const items = !!r.items?.length && (
+    <div className="fp-sec">
+      <h4>{[`${cfg.items.label} · ${r.items.length}종`, counted.length && `총 ${total}${cfg.byStore ? '장' : '개'}`].filter(Boolean).join(' · ')}</h4>
+      <ul className="ditems">
+        {r.items.map((x, i) => (
+          <li key={i}>
+            <div>
+              <b>{itemName(x)}</b>
+              <small>{[itemFixed(x) ? '전매장' : x.size || '규격 미정', x.note].filter(Boolean).join(' · ')}</small>
+              {!!x.stores?.length && <span className="dstores">{x.stores.map((s) => <span key={s.k}>{storeName(s)}<b>{s.n}</b></span>)}</span>}
+            </div>
+            <span className="q">{itemQty(x)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 
   return (
     <div className="fp-body">
@@ -108,7 +127,7 @@ export default function RequestBody({ r, toast, onZoom, rowMap, onOpen }) {
           ['희망 일정', when && urg ? <>{when}<Tag ic="clock" title="일정이 촉박한 요청이에요">촉박</Tag></> : when, false, '', urg ? 'kv-urg' : ''],
           ['촉박 사유', r.urgent, false, '', 'kv-urg kv-why'],
           ['요청한 팀', tl.join(' + ')],
-          ['유형', [r.type, quick ? '' : chList(r).join(', ')].filter(Boolean).join(' · ')],
+          ['유형', [typeText(r), quick ? '' : chList(r).join(', ')].filter(Boolean).join(' · ')],
           [PAGE_URL.short, r.url, true], // 수정할 페이지 URL (12-10 — 개발) · 누르면 새 창
           // 예전 대표 상품 줄(12-07 ~ 12-09 기획전 · 첫 줄 = 메인)이 남은 요청만 — 지금은 기획안 '대표 상품' 칸
           ['대표 상품', r.products?.length ? (
@@ -118,17 +137,11 @@ export default function RequestBody({ r, toast, onZoom, rowMap, onOpen }) {
           ) : null],
         ]} />
       </div>
+      {cfg.byStore && items /* VMD 는 요청서처럼 제작물 · 매장 · 수량 먼저 */}
       {quick ? plan : aim}
       {quick && (r.where || r.now || r.change) && <div className="fp-sec"><KV pairs={[['어디', r.where], ['지금', r.now], ['바꿀 것', r.change]]} /></div>}
       {quick ? aim : plan}
-      {!!r.items?.length && (
-        <div className="fp-sec">
-          <h4>{`${cfg.items.label} · ${r.items.length}종 · 총 ${total}개`}</h4>
-          <ul className="ditems">
-            {r.items.map((x, i) => <li key={i}><div><b>{x.kind}</b><small>{[x.size || '규격 미정', x.note].filter(Boolean).join(' · ')}</small></div><span className="q">{x.qty}개</span></li>)}
-          </ul>
-        </div>
-      )}
+      {!cfg.byStore && items}
       {(!!r.refImages?.length || (!src && !!r.refFiles?.length) || r.ref) && (
         <div className="fp-sec">
           <h4>{[r.refImages?.length || r.ref ? (quick ? '캡처' : cfg.refs.short) : '', !src && r.refFiles?.length ? `첨부 파일 ${r.refFiles.length}개` : ''].filter(Boolean).join(' · ')}</h4>

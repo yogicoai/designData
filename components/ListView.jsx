@@ -75,7 +75,7 @@ export default function ListView({ rows, loaded, onOpen, onCompose }) {
           </div>
         ) : (
           <>
-            <RowHead />
+            <RowHead list={list} />
             {list.map((x) => <RequestRow key={x.r.id} x={x} onOpen={onOpen} />)}
           </>
         )}

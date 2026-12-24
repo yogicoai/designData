@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { Chip, Icon } from './ui';
 import { TEAMS, TEAM_MAP, teamColor } from '@/lib/shared/constants';
 import { barColorOf, colorOfName, peopleWithColor } from '@/lib/shared/colors';
-import { isDropped, statusLabel } from '@/lib/shared/model';
+import { isDropped, statusLabel, liveWord } from '@/lib/shared/model';
 import { WD, pad, ymd, parse, fmt, todayStr, firstOfMonth } from '@/lib/shared/dates';
 
 const barColor = barColorOf;
@@ -66,7 +66,7 @@ function Calendar({ month, ids, onOpen, empty }) {
                 type="button"
                 className={'cbar' + (p.s < wsS ? ' cl' : '') + (p.e > weS ? ' cr' : ' cbar-end') + barCls(p.x)}
                 style={{ '--c': barColor(p.x), gridColumn: `${p.sc + 1} / ${p.ec + 2}`, gridRow: p.L + 2 }}
-                title={`${teamsText(p.x) ? '[' + teamsText(p.x) + '] ' : ''}${r.title} · ${fmt(p.s)} ~ ${fmt(p.e)} 라이브 · ${who ? '담당 ' + who : '미배정'} · ${statusLabel(st)}`}
+                title={`${teamsText(p.x) ? '[' + teamsText(p.x) + '] ' : ''}${r.title} · ${fmt(p.s)} ~ ${fmt(p.e)} ${liveWord(r)} · ${who ? '담당 ' + who : '미배정'} · ${statusLabel(st)}`}
                 onClick={() => onOpen(r.id)}
               >
                 {s === 'done' && <Fin />}
@@ -96,7 +96,7 @@ function Agenda({ month, ids, onOpen }) {
         <button key={r.id} type="button" className={'ag' + (s === 'done' ? ' ag-fin' : '')} style={{ '--c': barColor(x) }} onClick={() => onOpen(r.id)}>
           <div className="ag-top"><b>{s === 'done' && <Fin />}<span className="t">{r.title}</span></b><Chip s={st} /></div>
           <div className="ag-meta">
-            <span>{`${fmt(start)} → `}<strong>{`${fmt(live)} 라이브`}</strong></span>
+            <span>{`${fmt(start)} → `}<strong>{`${fmt(live)} ${liveWord(r)}`}</strong></span>
             <span>{`${teamsText(x) ? teamsText(x) + ' · ' : ''}담당 ${who || '미배정'}`}</span>
             {draft && <span>{`시안 ${fmt(draft)}`}</span>}
           </div>
@@ -200,7 +200,7 @@ export default function ScheduleView({ rows, onOpen, onColors }) {
           {peopleWithColor().map((p) => <span key={p.id || p.name} className="lg-person"><i style={{ '--c': p.color }} />{p.name}</span>)}
           <span><i className="fin"><Icon name="check" size={13} /></i><s>완료</s></span>
           <span><i className="hold" />보류</span>
-          <span><i className="dia" />시안</span><span><i className="live" />라이브</span>
+          <span><i className="dia" />시안</span><span><i className="live" />라이브 · 도착</span>
           {onColors && <button type="button" className="btn ghost sm lg-color" onClick={onColors}><Icon name="palette" size={16} />색 바꾸기</button>}
         </div>
       </div>
@@ -212,7 +212,7 @@ export default function ScheduleView({ rows, onOpen, onColors }) {
       ) : (
         <Timeline month={month} rows={ids} onOpen={onOpen} />
       )}
-      <p className="gnote hint-long">{'막대는 작업을 시작한 날부터 라이브 날짜까지예요.\n막대 색은 담당자가 고른 대표 색이에요. 고르지 않았으면 요청한 팀 색이에요.\n◆ 는 시안을 공유하는 날, 막대를 누르면 자세한 내용이 열려요.'}</p>
+      <p className="gnote hint-long">{'막대는 작업을 시작한 날부터 라이브(VMD는 도착) 날짜까지예요.\n막대 색은 담당자가 고른 대표 색이에요. 고르지 않았으면 요청한 팀 색이에요.\n◆ 는 시안을 공유하는 날, 막대를 누르면 자세한 내용이 열려요.'}</p>
     </section>
   );
 }

@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { Icon, Chip } from './ui';
 import { SCOPES, TEAMS, teamColor } from '@/lib/shared/constants';
 import { pad, fmt, monthKey, firstOfMonth } from '@/lib/shared/dates';
-import { LIVE_BY_STAFF } from '@/lib/shared/model';
+import { LIVE_BY_STAFF, liveWord } from '@/lib/shared/model';
+import { josa } from '@/lib/shared/josa';
 
 export default function ArchiveView({ rows, onOpen, onExport }) {
   const [amonth, setAmonth] = useState(() => firstOfMonth());
@@ -73,11 +74,11 @@ export default function ArchiveView({ rows, onOpen, onExport }) {
         {!list.length ? (
           <div className="empty">
             <Icon name="folder" size={28} cls="hero" />
-            <b>{`라이브가 이 달인 ${team ? team + ' ' : ''}${scope === 'all' ? '' : scopeLabel + ' '}요청이 없어요`}</b>달이나 팀을 바꿔 보세요.
+            <b>{`${josa(liveWord({ team }), '이')} 이 달인 ${team ? team + ' ' : ''}${scope === 'all' ? '' : scopeLabel + ' '}요청이 없어요`}</b>달이나 팀을 바꿔 보세요.
           </div>
         ) : (
           <>
-            <div className="arow head"><span /><span>요청번호</span><span>프로젝트</span><span>요청자</span><span>라이브</span><span>상태</span><span>담당</span><span>개별 받기</span></div>
+            <div className="arow head"><span /><span>요청번호</span><span>프로젝트</span><span>요청자</span><span>{liveWord({ team })}</span><span>상태</span><span>담당</span><span>개별 받기</span></div>
             {list.map(({ r, st, live: lv, who, tbd }) => (
               <div className="arow" key={r.id}>
                 <input type="checkbox" aria-label={`${r.title} 선택`} checked={sel.has(r.id)} onChange={(e) => {
