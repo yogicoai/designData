@@ -52,7 +52,7 @@ function hintOf(x, role) {
   }
   if ((v.total || 0) > 0) return { p: 0, h: '수정 요청 · 위치 표시' };
   if (st === 'done') return { p: 1, h: '요청부터 완료까지' };
-  if (st === 'check') return { p: 2, h: '결과를 받은 모습' };
+  if (st === 'check') return { p: 2, h: '시안을 받은 모습' };
   if (st === 'review') return { p: 3, h: r.kind === 'quick' ? '간단 요청 예시' : '요청서 예시' };
   return { p: 4, h: '작업 중인 모습' };
 }

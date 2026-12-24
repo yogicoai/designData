@@ -15,7 +15,7 @@ import { isSplit, trackViews } from '@/lib/shared/track';
 import { statusOf } from '@/lib/shared/model';
 
 const keyOf = (id, n, t = '') => `${id}:${t}:${n.k}:${n.round ?? n.n ?? ''}`;
-/* 협업 요청(팀마다 따로 · 12-10)은 팀마다 한 줄 — 디자인 시안 · 개발 결과를 따로 확정 */
+/* 협업 요청(팀마다 따로 · 12-10)은 팀마다 한 줄 — 디자인 시안 · 개발 시안을 따로 확정 */
 const todoOf = (x) => (isSplit(x.r)
   ? trackViews(x.r, x.rv).map((v) => ({ x, v: v.r, t: v.r.track || '', team: v.team, n: needsConfirm(v.r, statusOf(v.r, v.rv), v.rv) }))
   : [{ x, v: x.r, t: '', team: '', n: needsConfirm(x.r, x.s, x.rv) }]);
@@ -93,7 +93,7 @@ export default function ConfirmTodo({ rows, loaded, hold, onOpen, toast, onChang
             <b>확인할 일 <span className="mono">{items.length}</span>건</b>
             <button type="button" className="btn ghost icon-btn" aria-label="닫기" onClick={() => setOpen(false)}><Icon name="close" size={16} /></button>
           </div>
-          <p className="todo-sub">{'담당 팀이 보낸 시안 · 결과예요.\n괜찮으면 [이대로 확정]을 눌러 주세요. 그러면 업무가 끝나요.\n고칠 곳이 있으면 열어서 [수정 요청하기]를 눌러 주세요.'}</p>
+          <p className="todo-sub">{'담당 팀이 보낸 시안이에요.\n괜찮으면 [이대로 확정]을 눌러 주세요. 그러면 업무가 끝나요.\n고칠 곳이 있으면 열어서 [수정 요청하기]를 눌러 주세요.'}</p>
           <ul className="todo-list">
             {items.map(({ x, n, v, t, team }) => {
               const when = v.sent ? v.sent.at : [v.results?.at, v.reported?.at].filter(Boolean).sort().pop();

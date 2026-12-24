@@ -1,7 +1,7 @@
 'use client';
 /* '시안' 탭 (2026-12-09 사용자: "완성본과 수정본 올리는 걸 합쳤으면 · 1차로 완성본을 올리면 실무자가 확인하고 확인을 누르면 완성으로 남고,
    수정 요청을 누르면 수정 부분을 입력하게, 수정이 끝나면 수정 완료로 — 1차 완성 → 완성 / 1차 완성 → 수정 → 수정본 → 완료 · 지금은 뒤죽박죽이라 헷갈려")
-   12-10 이름 정리(사용자: "완성했다고 하는 거에서 수정 요청을 받고 수정완료본 — 헷갈려"): 보내는 건 모두 'N차 시안'(개발팀 주 담당이면 'N차 결과'),
+   12-10 이름 정리(사용자: "완성했다고 하는 거에서 수정 요청을 받고 수정완료본 — 헷갈려"): 보내는 건 모두 'N차 시안'(12-24 부터 개발팀도),
      담당 팀 버튼은 [N차 시안 보내기] 하나, '완료'는 요청자만 — [이대로 확정] → 그 카드 '최종 확정' · 상태 '완료'
    담당 팀: 맨 위 '보낼 준비' 칸 = 이번에 보낼 시안 — 반영할 수정 요청 · 파일 올리기 · [N차 시안 보내기]
             올린 파일은 보내기 전에는 요청자에게 안 보임(서버가 거름) — 보내면 요청자에게 알림
@@ -206,7 +206,7 @@ export default function Delivery({ r, s, me, act, res, toast, onZoom, refresh, a
   const nextN = Math.max(N + 1, latest); // 이번에 보낼 차수
   const prepare = admin && !closed && (N === 0 || latest > N || pend > 0);
   const word = sendLabel(nextN, r); // [N차 시안 보내기] — 12-10 예전 [보내기] · [수정 완료]
-  const what = roundWord(r); // 시안 · 결과
+  const what = roundWord(r); // 시안
   const canFix = (r.mine || admin) && !closed;
 
   const groups = (data?.rounds || []).filter((g) => g.files.length);
