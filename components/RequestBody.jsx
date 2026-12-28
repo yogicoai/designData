@@ -1,13 +1,13 @@
 'use client';
 /* 요청서 내용 — 상세 팝업의 [요청서] 탭 (2026-12-04 Drawer 에서 나눔 · 담당 팀은 이 탭이 첫 화면)
    요청 때 적은 그대로: 기본 → 목표 · 조건 → 기획안(고정 칸 + 그 밖의 내용 / 간단 요청은 할 일) → 산출물 → 이미지 · 첨부 */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RefImg, Tag } from './ui';
 import { MarksBlock } from './MarkEditor';
 import { FileList } from './Attach';
 import { RefList } from './RefProjects';
 import { sanitizeHtml } from '@/lib/client/sanitize';
-import { formOf, aimLabel, copyRows, stampText, typeText, itemName, itemFixed, itemQty, storeName, PAGE_URL } from '@/lib/shared/forms';
+import { formOf, aimLabel, copyRows, stampText, typeText, itemName, itemFixed, itemQty, itemsTotal, byStores, storeName, PAGE_URL } from '@/lib/shared/forms';
 import { fmt } from '@/lib/shared/dates';
 import { chList, LIVE_BY_STAFF } from '@/lib/shared/model';
 import { teamsOf } from '@/lib/shared/constants';
@@ -64,9 +64,8 @@ function PlanDoc({ r, onZoom }) {
 export default function RequestBody({ r, toast, onZoom, rowMap, onOpen }) {
   const cfg = formOf(r.team);
   const quick = r.kind === 'quick';
-  // 총 수량 — 전사 프로모션 POP 는 매장별 고정이라 뺌 (VMD)
-  const counted = (r.items || []).filter((x) => !itemFixed(x));
-  const total = counted.reduce((a, x) => a + (Number(x.qty) || 0), 0);
+  const stores = byStores(r.items); // 매장별로 모아 보기 (VMD, 12-28) — 매장마다 포장 · 발송할 때
+  const [perStore, setPerStore] = useState(false);
   // 위치 표시가 있는 이미지는 표시와 함께 크게 보이므로 작은 그림에서는 뺌
   const plainImgs = (r.refImages || []).filter((id) => !(r.marks || []).some((m) => m.src === '/api/files/' + id));
   const tl = teamsOf(r);
@@ -103,8 +102,26 @@ export default function RequestBody({ r, toast, onZoom, rowMap, onOpen }) {
   const urg = !!r.urgent;
   const items = !!r.items?.length && (
     <div className="fp-sec">
-      <h4>{[`${cfg.items.label} · ${r.items.length}종`, counted.length && `총 ${total}${cfg.byStore ? '장' : '개'}`].filter(Boolean).join(' · ')}</h4>
-      <ul className="ditems">
+      <h4>{[`${cfg.items.label} · ${r.items.length}종`, itemsTotal(r.items, cfg.byStore ? '장' : '개')].filter(Boolean).join(' · ')}</h4>
+      {stores.length > 0 && (
+        <div className="seg ditems-by" role="group" aria-label="산출물 보기">
+          <button type="button" aria-pressed={!perStore} onClick={() => setPerStore(false)}>제작물별</button>
+          <button type="button" aria-pressed={perStore} onClick={() => setPerStore(true)}>매장별</button>
+        </div>
+      )}
+      {stores.length > 0 && perStore ? (
+        <ul className="ditems">
+          {stores.map((g) => (
+            <li key={g.name}>
+              <div>
+                <b>{g.name}</b>
+                <span className="dstores">{g.rows.map((x, i) => <span key={i}>{[x.name, x.size].filter(Boolean).join(' ')}{x.n != null && <b>{x.n}</b>}</span>)}</span>
+              </div>
+              <span className="q">{g.qty == null ? '매장별 고정' : `${g.qty}장`}</span>
+            </li>
+          ))}
+        </ul>
+      ) : <ul className="ditems">
         {r.items.map((x, i) => (
           <li key={i}>
             <div>
@@ -115,7 +132,7 @@ export default function RequestBody({ r, toast, onZoom, rowMap, onOpen }) {
             <span className="q">{itemQty(x)}</span>
           </li>
         ))}
-      </ul>
+      </ul>}
     </div>
   );
 

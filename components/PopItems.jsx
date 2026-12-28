@@ -5,7 +5,7 @@
    새로 생긴 칸의 커서는 autoFocus 로(칸이 그려지는 순간 들어가서 첫 글자가 안 빠짐) */
 import { useEffect, useRef } from 'react';
 import { Icon } from './ui';
-import { SIDES, NO_STORE, splitSize, joinSize, itemName, itemMiss, storeName } from '@/lib/shared/forms';
+import { SIDES, NO_STORE, splitSize, joinSize, itemName, itemMiss, itemsTotal, storeName } from '@/lib/shared/forms';
 
 let seq = 0;
 const key = () => 'p' + ++seq;
@@ -119,13 +119,12 @@ export default function PopItems({ cfg, items, setItems, err, was = [], type, st
   }
   const miss = new Map(err ? items.map((x) => [x._k, itemMiss(cfg, popBody(x), was)]) : []);
   const some = [...miss.values()].some(Boolean);
-  const counted = items.filter((x) => !cfg.kmap[x.kind]?.fixed);
-  const total = counted.reduce((a, x) => a + (x.stores?.length ? sumOf(x) : 0), 0);
+  const total = itemsTotal(items.map((x) => ({ ...x, qty: sumOf(x) })));
 
   return (
     <div className="f full" id="items-field" ref={box}>
       <div className="f-row"><span className="lbl">제작물 종류<span className="req">*</span></span>
-        <span className="items-sum">{[items.length && `${items.length}종`, total && `총 ${total}장`].filter(Boolean).join(' · ')}</span></div>
+        <span className="items-sum">{[items.length && `${items.length}종`, total].filter(Boolean).join(' · ')}</span></div>
       <div className={'chips pk-kinds' + (err && !some ? ' bad' : '')} role="group" aria-label="제작물 종류">
         {cfg.kinds.filter((k) => !k.free).map((k) => {
           const mine = items.filter((x) => x.kind === k.k);

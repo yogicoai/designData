@@ -4,7 +4,7 @@ import { getSession, json, fail, handle } from '@/lib/server/auth';
 import { cleanRequest, cleanQuick, isInvalid, attachFiles, fileInfos, refReqsOk, removeRequestFiles, publicRequest, writeRequestDoc } from '@/lib/server/requests';
 import { statusOf, stageOf, sentRound, pendingRevs, roundWord } from '@/lib/shared/model';
 import { josa } from '@/lib/shared/josa';
-import { editSay, editSummary } from '@/lib/shared/history';
+import { editSay, editDetail } from '@/lib/shared/history';
 import { pickFolder, ensureRequestFolders } from '@/lib/server/storage';
 import { findPerson } from '@/lib/server/users';
 import { logEvent, diffRequest } from '@/lib/server/events';
@@ -108,7 +108,7 @@ export const PATCH = handle(async (req, { params }) => {
       // 작업자에게 '어느 부분이 수정됐다'는 알림이 가야 함 — 예전엔 담당 팀 계정이 고치면 알림을 안 보냈음). 담당 팀이 남의 요청을 대신 고친 건 그대로 안 보냄
       if (!session.isAdmin || mine) {
         // '김바르미 과장님이 쿠폰 번호를 추가했어요.' (여러 칸이면 + '메인 타이틀 수정 · 쿠폰 번호 추가' 한 줄)
-        const send = await notifyWorkers(db, next, rv, 'edit', session.uid, { eventId: String(ev._id), say: editSay(session.label, changes), what: changes.length > 1 ? editSummary(changes) : '' });
+        const send = await notifyWorkers(db, next, rv, 'edit', session.uid, { eventId: String(ev._id), say: editSay(session.label, changes), what: editDetail(changes) });
         if (send) after(send);
       }
     }

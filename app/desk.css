@@ -2150,6 +2150,8 @@ a.af-name:hover { color: var(--brand-ink); text-decoration: underline; }
 .wz-agree .check input { flex: none; margin-top: 3px; }
 .wz-agree .err { display: block; margin: 6px 0 0 28px; font-size: 13px; font-weight: 500; color: var(--warn-ink); }
 /* 상세 [요청서] — 매장별 수량 */
+.ditems-by { margin: 2px 0 12px; }
+.ditems-by button { padding: 5px 13px; font-size: 13px; }
 .dstores { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
 .dstores span { display: inline-flex; gap: 6px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; color: var(--fg-2); }
 .dstores b { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
