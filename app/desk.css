@@ -205,8 +205,8 @@ textarea { resize: vertical; min-height: 96px; line-height: 1.6; }
 .dev-need .btn { flex: 0 0 auto; }
 .dev-need.bad { background: var(--warn-soft); color: var(--warn-ink); box-shadow: inset 0 0 0 1px var(--warn); } /* 개발 없이 [다음] — 아래 빨간 글 대신 상자가 빨개짐 */
 .cp-att { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; }
-.cp-row.src { transition: background .15s; }
-.cp-row.src.over { background: var(--brand-soft); }
+.cp-row { transition: background .15s; }
+.cp-row.over { background: var(--brand-soft); }
 /* 기획 단계 안 '참고 자료' 묶음 (12-09 — 예전 '자료' 단계를 합침) */
 .wz-part { grid-column: 1 / -1; margin-top: 8px; padding-top: 24px; border-top: 1px solid var(--line-3); }
 .wz-part h4 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: var(--fg); }
@@ -2163,3 +2163,19 @@ a.af-name:hover { color: var(--brand-ink); text-decoration: underline; }
   .cp-period input[type=date] { flex-basis: 128px; max-width: none; }
   .wz-sum.wide > div { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* 디자인 + 개발 요청의 기획 단계 — 팀별 묶음 · 칸마다 팀 딱지 (12-29) */
+.cp-part { grid-column: 1 / -1; margin-top: 16px; padding: 12px 14px; border-radius: var(--r); background: color-mix(in srgb, var(--tc) 10%, #fff); }
+.cp-part:first-child { margin-top: 0; }
+.cp-part h4 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: color-mix(in srgb, var(--tc) 52%, #191F28); }
+.cp-part p { margin: 2px 0 0; font-size: 13.5px; color: var(--fg-2, #4E5968); }
+.cp-sub { grid-column: 1 / -1; margin-top: 8px; }
+.cp-sub h4 { display: flex; align-items: center; margin: 0; font-size: 15px; font-weight: 700; color: var(--fg); }
+.cp-sub p { margin: 4px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--muted); white-space: pre-line; }
+.cp-by { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: 1px; }
+.cp-by i { font-style: normal; font-size: 11.5px; font-weight: 700; line-height: 18px; padding: 0 6px; border-radius: 6px; white-space: nowrap; background: color-mix(in srgb, var(--tc) 14%, #fff); color: color-mix(in srgb, var(--tc) 52%, #191F28); }
+.cp-row > label .cp-by, .kv dt .cp-by { display: flex; width: fit-content; margin: 3px 0 0; }
+.wz .err { white-space: pre-line; } /* 한 문장에 한 줄 */
+.cp-was { flex-basis: 100%; white-space: pre-line; }
+.fp-after { margin-top: 14px; }
+@media (max-width: 640px) { .cp-row > label .cp-by, .kv dt .cp-by { display: inline-flex; margin: 0 0 0 6px; } }

@@ -12,7 +12,7 @@ import RichEditor from './RichEditor';
 import { Icon, RefImg } from './ui';
 import { api, deleteFile } from '@/lib/client/api';
 import { store, DRAFT_KEY, draftKey } from '@/lib/client/store';
-import { DEPTS, MAX_IMG, MAX_TEAMS, TEAM_MAP, fileIdsIn, teamsOf, dropOldTpl } from '@/lib/shared/constants';
+import { DEPTS, MAX_IMG, MAX_TEAMS, TEAM_MAP, teamColor, fileIdsIn, teamsOf, dropOldTpl } from '@/lib/shared/constants';
 import { MAX_FILES, isImageFile } from '@/lib/shared/files';
 import { useAttach, attachOf, droppedFiles, busyText, FileRows } from './Attach';
 import TeamPicker from './TeamPicker';
@@ -21,7 +21,7 @@ import PopItems, { popBody, popLoad } from './PopItems';
 import { PeriodCell, ListCell } from './CopyCells';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
 import { chList } from '@/lib/shared/model';
-import { formOf, sameCopy, typeOk, typeText, itemMiss, itemFixed, itemName, itemQty, storesText, splitStores, showCopy, dayText, heroText, chKind, chEtc, copyFields, copyJoin, COPY_ETC, copyOn, copyReq, copyMiss, hasDev, needsDev, chipApps, cleanChips, PAGE_URL, urlForm, urlFormReq } from '@/lib/shared/forms';
+import { formOf, sameCopy, typeOk, typeText, itemMiss, itemFixed, itemName, itemQty, storesText, splitStores, showCopy, dayText, heroText, chKind, chEtc, copyFields, copyJoin, COPY_ETC, copyOn, copyReq, copyMiss, splitOn, splitFields, splitMiss, byOf, hasDev, needsDev, chipApps, cleanChips, PAGE_URL, urlForm, urlFormReq } from '@/lib/shared/forms';
 import { josa } from '@/lib/shared/josa';
 import { bizDays, todayStr, fmt, pad } from '@/lib/shared/dates';
 
@@ -41,20 +41,20 @@ const nextKey = () => 'k' + ++keySeq;
 /* 기획안 필수 칸(디자인 메인 타이틀 · 서브 타이틀 · 기간 / VMD 행사 기간 · 최대 할인율) — 칸 id = 'cp-' + 칸 key */
 const CP_REQ = [...new Set(['디자인', 'VMD'].flatMap((t) => formOf(t).copy.fields.filter((x) => x.req).map((x) => 'cp-' + x.k)))];
 /* 빠진 칸 → 그 칸이 있는 단계 (순서 = 먼저 알려 줄 순서) */
-const STEP_OF = { 'f-team': 'team', 'f-dept': 'base', 'f-name': 'base', 'f-title': 'base', 'f-type': 'base', 'f-place': 'base', 'f-channel-etc': 'base', 'f-url': 'base', items: 'items', 'f-goal': 'plan', ...Object.fromEntries(CP_REQ.map((k) => [k, 'plan'])), 'f-plan': 'plan', 'f-draft': 'date', 'f-live': 'date', 'f-urgent': 'date', 'f-agree': 'check' };
+const STEP_OF = { 'f-team': 'team', 'f-dept': 'base', 'f-name': 'base', 'f-title': 'base', 'f-type': 'base', 'f-place': 'base', 'f-channel-etc': 'base', 'f-url': 'base', items: 'items', 'f-goal': 'plan', 'cp-main': 'plan', 'cp-sub': 'plan', 'cp-period': 'plan', 'cp-hero': 'plan', 'f-plan': 'plan', 'f-ref': 'plan', ...Object.fromEntries(CP_REQ.map((k) => [k, 'plan'])), 'f-draft': 'date', 'f-live': 'date', 'f-urgent': 'date', 'f-agree': 'check' };
 const ERR_ORDER = Object.keys(STEP_OF);
 
-const stepsOf = (cfg, editing) => [
+const stepsOf = (cfg, editing, split) => [
   { k: 'team', label: '팀', title: '어느 팀에 요청할까요?', hint: '두 팀이 같이 해야 하면 두 팀을 골라 주세요.\n먼저 고른 팀이 주 담당이고, 그 팀 양식으로 적어요.' },
   { k: 'base', label: '기본 정보', title: cfg.step1?.title || '어떤 작업인가요?', hint: cfg.intro },
   ...(cfg.step3 ? [{ k: 'items', label: cfg.items.label, title: cfg.step3.title, hint: cfg.step3.sub }] : []), // 12-09 사용자: 기본 정보 다음에 산출물
-  { k: 'plan', label: cfg.step2.label || '기획', title: cfg.step2.title, hint: cfg.step2.sub },
+  { k: 'plan', label: cfg.step2.label || '기획', title: cfg.step2.title, hint: split ? cfg.split.sub : cfg.step2.sub },
   { k: 'date', label: '일정', title: cfg.step4.title || '언제까지 필요한가요?', hint: cfg.step4.sub }, // 12-09 '자료' 단계는 기획 단계 아래 '참고 자료'로 합침
   ...(editing ? [] : [{ k: 'check', label: '확인', title: '이대로 보낼까요?', hint: '고칠 곳이 있으면 [고치기]를 눌러 주세요.' }]),
 ];
 
 /* 빠지거나 잘못된 칸 { 칸 id: 안내 } */
-function problems({ f, items, cp, cpLoose, hasPlan, cfg, showEtc, orig, teams, agree }) {
+function problems({ f, items, cp, cpLoose, hasPlan, cfg, showEtc, orig, teams, agree, body }) {
   const t = (k) => String(f[k] || '').trim();
   const bad = {};
   if (!teamsOf(f).length) bad['f-team'] = '요청할 팀을 골라 주세요.';
@@ -75,6 +75,7 @@ function problems({ f, items, cp, cpLoose, hasPlan, cfg, showEtc, orig, teams, a
     const m = copyMiss(x, cp[x.k]);
     if (m) bad['cp-' + x.k] = m;
   }
+  Object.assign(bad, splitMiss({ ...body, team: teams[0], teams }, orig)); // 디자인 + 개발 — 대표 상품 · 기획서 · 레퍼런스 (12-29)
   if (!hasPlan && !cfg.plan.optional) bad['f-plan'] = `${josa(cfg.plan.label, '을')} 적어 주세요.`; // 디자인 · VMD 는 필수 아님 (12-09)
   if (cfg.byStore) { // VMD — 제작물마다 매장 · 매장별 수량
     const m = items.length ? items.map((x) => itemMiss(cfg, popBody(x), orig?.items)).find(Boolean) : '제작물 종류를 하나 이상 골라 주세요.';
@@ -126,8 +127,8 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
   const [f, setF] = useState(EMPTY);
   const [items, setItems] = useState([]);
   const at = useAttach({ role: 'ref', toast }); // 첨부 = 이미지(썸네일 · 위치 표시) + 그 밖의 파일(줄)
-  const refImgs = at.imgs;
   const [hasPlan, setHasPlan] = useState(false); // 기획안에 글이 있는지 (편집기는 state 밖이라 따로 셈)
+  const [planImg, setPlanImg] = useState(false); // 글 없이 이미지만 넣은 기획서도 받음 (디자인 + 개발, 12-29)
   const [step, setStep] = useState(0);
   const [seen, setSeen] = useState(0); // 지금까지 가 본 단계 — 여기까지만 눌러서 건너뛸 수 있음
   const [dir, setDir] = useState(''); // 화면이 넘어가는 방향 '' | 'back'
@@ -142,8 +143,9 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
   const bodyRef = useRef(null);
   const fileRef = useRef(null);
   const [over, setOver] = useState(false);
+  const heroRef = useRef(null); // '대표 상품' 칸의 [상품 이미지 첨부]
   const srcRef = useRef(null); // '기획안 · 원본 자료' 칸의 [파일 첨부]
-  const [srcOver, setSrcOver] = useState(false);
+  const [srcOver, setSrcOver] = useState(''); // 파일을 끌고 온 줄 — 'src'(기획안 · 원본 자료) · 'hero'(대표 상품)
   const [marks, setMarks] = useState([]); // 첨부 이미지 위 '이 부분' 표시 (12-02)
   const [marking, setMarking] = useState(null);
   const [agree, setAgree] = useState(false); // 보내기 전 확인 체크 (VMD — 임시저장엔 안 남김)
@@ -159,6 +161,8 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
   const cpHas = Object.values(cp).some((v) => String(v || '').trim());
   const cpSame = copyJoin(cfg.copy, cp) === copyJoin(cfg.copy, cpInit); // 기획안 칸을 안 건드림(불러온 그대로)
   const cpLoose = !!editing && sameCopy(formOf(editing.orig.team).copy, cfg.copy) && cpSame; // 고치기 · 같은 양식 · 칸 그대로일 때만 필수 칸을 안 물음
+  const heroImgs = cfg.heroImages ? at.imgs.filter((x) => x.hero) : []; // 대표 상품 이미지 (12-29) — 나머지가 레퍼런스
+  const refImgs = cfg.heroImages ? at.imgs.filter((x) => !x.hero) : at.imgs;
   const src = (cfg.copy && cfg.source) || null; // 기획안 · 원본 자료 칸(디자인 · VMD, 12-09) — 개발은 예전처럼 참고 자료 안에 링크 · 파일
   // 고른 팀 목록 — 예전 임시저장·화면 상태엔 teams 가 없을 수 있어 team 으로 채움 (12-02: 고치는 중 열려 있던 화면이 멈춘 적 있음)
   const fTeams = teamsOf(f);
@@ -167,15 +171,17 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
   const showEtc = !!f.dept && (f.etc || (!!f.name && !inList));
   const nameSelVal = showEtc ? '__etc' : inList ? f.name : '';
 
-  const steps = stepsOf(cfg, !!editing);
+  const split = splitOn(cfg, fTeams); // 디자인 + 개발 — 기획 단계를 팀별로 나눔 (12-29)
+  const steps = stepsOf(cfg, !!editing, split);
   const cur = steps[Math.min(step, steps.length - 1)];
   const last = step >= steps.length - 1;
-  const all = problems({ f, items, cp, cpLoose, hasPlan, cfg, showEtc, orig: editing?.orig, teams: fTeams, agree });
+  const all = problems({ f, items, cp, cpLoose, hasPlan, cfg, showEtc, orig: editing?.orig, teams: fTeams, agree,
+    body: { copy: copyJoin(cfg.copy, cp), plan: hasPlan || planImg ? '글' : '', files: f.files, refFiles: at.files, ref: f.ref || (refImgs.length ? '이미지' : '') } });
   const badStep = (k) => Object.keys(all).some((x) => STEP_OF[x] === k);
   const firstBad = steps.findIndex((s) => badStep(s.k));
   const reach = firstBad < 0 ? steps.length - 1 : firstBad; // 빠진 칸 없이 채운 데까지
   // 적은 게 있는지 — 팀 · 요청 유형 · 노출 채널(대상 시스템)만 고른 건 안 셈(12-10). 고른 것은 적은 게 있을 때 같이 저장됨
-  const dirty = !!(f.title.trim() || (f.url || '').trim() || f.goal.trim() || f.target.trim() || cpHas || f.live || f.draft || f.files.trim() || f.ref.trim() || f.typeEtc?.trim() || f.channelEtc?.trim() || f.place?.trim() || items.length || refImgs.length || at.files.length || (f.refReqs || []).length || hasPlan);
+  const dirty = !!(f.title.trim() || (f.url || '').trim() || f.goal.trim() || f.target.trim() || cpHas || f.live || f.draft || f.files.trim() || f.ref.trim() || f.typeEtc?.trim() || f.channelEtc?.trim() || f.place?.trim() || items.length || at.imgs.length || at.files.length || (f.refReqs || []).length || hasPlan);
 
   /* 입력값 → 저장할 요청서 본문 */
   const readForm = useCallback(() => {
@@ -190,7 +196,8 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
       // 예전 대표 상품 줄(products)은 안 보냄 — 서버가 고치는 요청의 원래 값을 그대로 둠 (12-09)
       refImages: at.imgs.filter((x) => x.id).map((x) => x.id),
       refFiles: at.files.filter((x) => x.id).map(({ id, name, size }) => ({ id, name, size })),
-      marks: marks.filter((m) => refImgs.some((x) => x.id && '/api/files/' + x.id === m.src)),
+      ...(cfg.heroImages ? { heroImages: heroImgs.filter((x) => x.id).map((x) => x.id) } : {}),
+      marks: marks.filter((m) => at.imgs.some((x) => x.id && '/api/files/' + x.id === m.src)),
       draft: f.draft, live: f.live, urgent: f.urgent.trim(), meet: f.meet, files: f.files.trim(), ref: f.ref.trim(),
       ...(cfg.refProjects ? { refReqs: f.refReqs || [] } : {}), // 참고 프로젝트 — 양식에 있을 때만 보냄(안 보내면 서버가 원래 값 그대로, 12-11)
     };
@@ -205,7 +212,7 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
 
   useEffect(() => { saveDraft(); }, [saveDraft]);
 
-  const planNow = () => setHasPlan(!!edRef.current?.getText());
+  const planNow = () => { setHasPlan(!!edRef.current?.getText()); setPlanImg(!!fileIdsIn(edRef.current?.getHtml()).length); };
   function fill(d) {
     setF(fromData(d));
     const c = formOf(teamsOf(d)[0]);
@@ -223,6 +230,7 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
     setF(EMPTY); setItems([]); at.clear(); setMarks([]); setErrs({}); setMsg(''); setAgree(false);
     edRef.current?.clear();
     setHasPlan(false);
+    setPlanImg(false);
   }
 
   /* 처음 열 때 · 수정 시작/끝날 때 */
@@ -299,6 +307,10 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
     setF((c) => ({ ...c, cp: { ...(c.cp || copyFields(formOf(c.team).copy, c.copy)), [k]: v } }));
     if (errs['cp-' + k]) setErrs((e) => { const n = { ...e }; delete n['cp-' + k]; return n; });
   };
+  /* 파일 · 이미지를 넣으면 기획서 · 레퍼런스 빠짐 안내를 지움 (12-29) */
+  useEffect(() => {
+    setErrs((e) => { if (!e['f-plan'] && !e['f-ref']) return e; const n = { ...e }; delete n['f-plan']; delete n['f-ref']; return n; });
+  }, [at.imgs.length, at.files.length]);
   /* 기획 단계가 보일 때 · 칸을 채워 넣었을 때(고치기 · 임시저장) 칸 높이 맞춤 */
   useEffect(() => {
     if (cur.k === 'plan') bodyRef.current?.querySelectorAll('.cp-row textarea').forEach(fitTa);
@@ -412,6 +424,16 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
     if (src && arr.some((x) => !isImageFile(x))) toast(`이미지가 아닌 파일은 위 ‘${src.label}’에 넣었어요.`);
   }
 
+  /* '대표 상품' 칸에 놓거나 붙인 것 — 이미지 = 상품 이미지, 그 밖의 파일 = '기획안 · 원본 자료' 줄 (12-29) */
+  function addHero(list) {
+    const arr = [...(list || [])];
+    const rest = arr.filter((x) => !isImageFile(x));
+    at.add(arr.filter(isImageFile), { hero: true });
+    if (!rest.length) return;
+    at.add(rest, { asFile: true });
+    toast(`이미지가 아닌 파일은 ‘${src.label}’에 넣었어요.`);
+  }
+
   /* 화면 캡처 붙여 넣기 (편집기 밖) — 어느 단계에서 붙여도 기획 단계에 들어감: 이미지 = '참고 자료', 그 밖의 파일 = '기획안 · 원본 자료'(개발은 모두 참고 자료) */
   useEffect(() => {
     if (!active || marking) return;
@@ -420,8 +442,9 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
       const files = [...(e.clipboardData?.files || [])];
       if (!files.length) return;
       e.preventDefault();
+      if (cfg.heroImages && e.target?.id === 'cp-hero') { addHero(files); return; }
       at.add(files);
-      const ref = '‘참고 자료’';
+      const ref = split ? '‘레퍼런스 이미지’' : '‘참고 자료’';
       const where = !src || files.every(isImageFile) ? ref : files.some(isImageFile) ? `${ref} · ‘${src.label}’` : `‘${src.label}’`;
       toast(cur.k === 'plan' ? `붙인 파일은 ${where}에 넣었어요.` : `붙인 파일은 ‘기획’ 단계의 ${where}에 넣었어요.`);
     };
@@ -509,7 +532,8 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
   const planText = cur.k === 'check' ? edRef.current?.getText() || '' : '';
   const planImgs = cur.k === 'check' ? fileIdsIn(edRef.current?.getHtml()).length : 0;
   const proxied = me.isAdmin && f.name && f.name !== me.label;
-  const cpDone = cpShown.filter((x) => String(cp[x.k] || '').trim()); // 적은 기획안 칸
+  const parts = split ? splitFields(cfg, cpShown) : null;
+  const cpDone = (split ? [...parts.first, ...parts.rest, ...parts.dev] : cpShown).filter((x) => String(cp[x.k] || '').trim()); // 적은 기획안 칸
   const srcSum = src ? [at.files.length && `파일 ${at.files.length}개`, f.files.trim() && '링크 있음'].filter(Boolean).join(' · ') : ''; // 기획안 · 원본 자료
   /* VMD 확인 요약 (12-24 순서도 6단계) — 제작 · 발주에 필요한 것을 칸마다 한 줄. [고치기]는 단계마다 첫 줄에만('' = 버튼 없음) */
   const popSum = () => {
@@ -540,10 +564,11 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
     ...(cfg.step3 ? [['items', cfg.items.label, <><b>{`${items.length}종 · 총 ${total}개`}</b><span>{items.map((x) => `${x.kind} ${Number(x.qty) || 1}`).join(' · ')}</span></>]] : []),
     ['plan', '기획', <>
       {cfg.goal && <span className="clamp">{f.goal}</span>}
-      {cpDone.length > 0 && <span className="clamp">{cpDone.map((x) => `${x.label}: ${String(cp[x.k]).trim().split('\n')[0]}`).join(' / ')}</span>}
+      {cpDone.length > 0 && <span className="clamp">{cpDone.map((x) => `${x.label}: ${showCopy(x, String(cp[x.k]).trim()).split('\n')[0]}`).join(' / ')}</span>}
+      {heroImgs.length > 0 && <span>{`대표 상품 이미지 ${heroImgs.length}장`}</span>}
       {srcSum && <span>{`${src.label}: ${srcSum}`}</span>}
-      {(planText || planImgs > 0 || !cfg.plan.optional) && <span>{[`${(cfg.copy && cfg.plan.more) || cfg.plan.label} ${planText.length}자`, planImgs && `본문 이미지 ${planImgs}장`].filter(Boolean).join(' · ')}</span>}
-      {!cfg.goal && !cpDone.length && !srcSum && !planText && !planImgs && <span>적은 내용 없음</span>}
+      {(planText || planImgs > 0 || !cfg.plan.optional) && <span>{[`${(split && cfg.split.plan) || (cfg.copy && cfg.plan.more) || cfg.plan.label} ${planText.length}자`, planImgs && `본문 이미지 ${planImgs}장`].filter(Boolean).join(' · ')}</span>}
+      {!cfg.goal && !cpDone.length && !heroImgs.length && !srcSum && !planText && !planImgs && <span>적은 내용 없음</span>}
     </>],
     ['date', '일정', <><b>{`${cfg.live.short} ${fmt(f.live)}`}</b><span>{[f.draft && `${cfg.draft.short} ${fmt(f.draft)}`, n != null && n >= 0 && `영업일 ${n}일 남음`, f.meet && '미팅 희망'].filter(Boolean).join(' · ')}</span>{tight && f.urgent.trim() && <span>{`촉박한 이유: ${f.urgent.trim()}`}</span>}</>],
     // 참고 자료는 기획 단계 안에 있음 (12-09) — [고치기]는 기획 단계로
@@ -553,10 +578,14 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
 
   /* 기획 단계 아래쪽 — 자유 글 편집기 · 참고 자료.
      디자인 · VMD = 기획안 칸 → 참고 자료 → 그 밖의 내용 (12-09 사용자: "참고 자료를 그 밖의 내용 위에"), 개발 = 요구사항 → 참고 자료 */
+  /* 팀 딱지 — 디자인 + 개발 요청에서만 (12-29) */
+  const who = (list) => split && <span className="cp-by">{list.map((t) => <i key={t} style={{ '--tc': teamColor(t) }}>{t}</i>)}</span>;
+  const partHead = (t) => <div className="cp-part" key={'part-' + t} style={{ '--tc': teamColor(t) }}><h4>{cfg.split.parts[t].title}</h4><p>{cfg.split.parts[t].sub}</p></div>;
   const planEd = (
     <Fragment key="ed">
       {/* 디자인 · VMD = 참고 자료 다음이라 '참고 자료'처럼 머리줄로 나눔 (참고 자료 안 칸처럼 안 보이게) */}
-      {cfg.copy && <div className="wz-part"><h4 id="plan-lbl">{cfg.plan.more}{cfg.plan.optional ? <small className="opt">선택</small> : <span className="req">*</span>}</h4></div>}
+      {cfg.copy && split && <div className="cp-sub"><h4 id="plan-lbl">{cfg.split.plan}<span className="req">*</span>{who(['디자인'])}</h4><p>{cfg.split.planHint}</p></div>}
+      {cfg.copy && !split && <div className="wz-part"><h4 id="plan-lbl">{cfg.plan.more}{cfg.plan.optional ? <small className="opt">선택</small> : <span className="req">*</span>}</h4></div>}
       <div className={'f full' + (errs['f-plan'] ? ' invalid' : '')}>
         {!cfg.copy && (
           <div className="f-row"><span className="lbl" id="plan-lbl">{cfg.plan.label}{cfg.plan.optional ? <small className="opt">선택</small> : <span className="req">*</span>}</span>
@@ -567,7 +596,7 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
           toast={toast}
           onZoom={onZoom}
           onChange={() => { saveDraft(); planNow(); if (errs['f-plan']) setErrs({}); }}
-          placeholder={cfg.plan.ph}
+          placeholder={split ? cfg.split.planPh : cfg.plan.ph}
         />
         {errs['f-plan'] && <span className="err">{errs['f-plan']}</span>}
       </div>
@@ -576,9 +605,9 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
   const refsPart = (
     <Fragment key="refs">
       {/* 참고 자료 (12-09 사용자: "기획 다음에 자료로 넣지 말고 하나로 합쳐서" — 예전 '자료' 단계) */}
-      <div className="wz-part">
-        <h4>참고 자료</h4>
-        <p className="hint-long">{`${cfg.step5.sub}\n없으면 비워 두세요.`}</p>
+      <div className={split ? 'cp-sub' : 'wz-part'}>
+        <h4>{split ? <>레퍼런스 이미지 · 링크<span className="req">*</span>{who(['디자인'])}</> : '참고 자료'}</h4>
+        <p className="hint-long">{`${cfg.step5.sub}\n${split ? '이미지나 링크 가운데 하나만 있어도 돼요.' : '없으면 비워 두세요.'}`}</p>
       </div>
       <div className="f full"><span className="lbl">{src ? cfg.refs.label : `${cfg.refs.label} · 파일`}</span>
         {cfg.refs.note && <p className="refs-note hint-long" id="refs-note">{cfg.refs.note}</p>}
@@ -620,8 +649,9 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
         {marking && <MarkEditor src={marking.src} name={marking.name} marks={marks.filter((m) => m.src === marking.src)} start={startOf(marks, marking.src)} onClose={() => setMarking(null)} onDone={(list) => { setMarks((c) => replaceMarks(c, marking.src, list)); setMarking(null); }} />}
         {refImgs.some((x) => x.id) && !marks.length && <span className="hint hint-long">이미지의 [위치 표시]를 누르면 고칠 곳을 그려 넣을 수 있어요.</span>}
       </div>
-      <div className="f full"><label htmlFor="f-ref">{cfg.refs.desc}</label>
-        <textarea id="f-ref" style={{ minHeight: 64 }} placeholder={cfg.refPh} value={f.ref} onChange={(e) => set('ref', e.target.value)} /></div>
+      <div className={'f full' + (errs['f-ref'] ? ' invalid' : '')}><label htmlFor="f-ref">{cfg.refs.desc}</label>
+        <textarea id="f-ref" style={{ minHeight: 64 }} placeholder={cfg.refPh} value={f.ref} onChange={(e) => set('ref', e.target.value)} />
+        {errs['f-ref'] && <span className="err">{errs['f-ref']}</span>}</div>
       {/* 참고 프로젝트 (12-11) — 진행했던 요청을 링크로. 파일은 복사하지 않음 */}
       {cfg.refProjects && <div className="f full" id="f-refreqs"><span className="lbl">참고 프로젝트<small className="opt">선택</small></span>
         <p className="hint hint-long">예전에 진행한 요청을 골라 두면, 담당자가 눌러서 그 요청과 시안을 바로 볼 수 있어요.</p>
@@ -629,6 +659,69 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
       {!src && <div className="f full"><label htmlFor="f-files">기획안 · 원본 자료 링크</label>
         <textarea id="f-files" style={{ minHeight: 64 }} placeholder={cfg.filesPh} value={f.files} onChange={(e) => set('files', e.target.value)} /></div>}
     </Fragment>
+  );
+
+  /* 파일을 끌어다 놓는 줄 */
+  const dropRow = (k, add) => ({
+    onDragOver: (e) => { e.preventDefault(); setSrcOver(k); },
+    onDragLeave: () => setSrcOver(''),
+    onDrop: (e) => { e.preventDefault(); e.stopPropagation(); setSrcOver(''); add(droppedFiles(e.dataTransfer, toast)); },
+  });
+  /* 기획안 칸 한 줄 · 기획안 · 원본 자료 줄 · 칸 묶음 */
+  const cpRow = (x) => {
+    const id = 'cp-' + x.k;
+    const need = copyReq(x, fTeams, f.type, items) || (split && x.k === 'hero');
+    const pic = x.k === 'hero' && cfg.heroImages; // 상품 이미지도 받는 칸
+    return (
+      <div className={'cp-row' + (x.k === COPY_ETC.k ? ' etc' : '') + (errs[id] ? ' invalid' : '') + (pic && srcOver === 'hero' ? ' over' : '')} key={x.k} {...(pic ? dropRow('hero', addHero) : {})}>
+        <label htmlFor={id}>{x.label}{need && <span className="req">*</span>}{who(byOf(x))}</label>
+        <div className="cp-in">
+          {x.ui === 'period' ? <PeriodCell id={id} value={cp[x.k]} invalid={!!errs[id]} marks={x.marks} onChange={(v) => setCp(x.k, v)} />
+            : x.ui === 'list' ? <ListCell id={id} label={x.label} ph={x.ph} value={cp[x.k]} onChange={(v) => setCp(x.k, v)} />
+            : x.ui === 'short' ? <input type="text" id={id} className="cp-short" placeholder={x.ph} value={cp[x.k] || ''} aria-invalid={errs[id] ? true : undefined} onChange={(e) => setCp(x.k, e.target.value)} />
+            : <textarea id={id} rows={1} placeholder={x.ph} value={cp[x.k] || ''} aria-required={need || undefined} aria-invalid={errs[id] ? true : undefined} onChange={(e) => { setCp(x.k, e.target.value); fitTa(e.target); }} />}
+          {x.hint && <span className="hint">{x.hint}</span>}
+          {pic && (<>
+            <div className="cp-att"><button type="button" className="btn sm att-btn" onClick={() => heroRef.current?.click()}><Icon name="clip" size={16} />상품 이미지 첨부</button>
+              <span className="hint hint-long">이 칸에 캡처를 붙여 넣어도(Ctrl+V) 돼요.</span></div>
+            <input type="file" id="hero-file" ref={heroRef} multiple hidden accept="image/*" onChange={(e) => { addHero(e.target.files); e.target.value = ''; }} />
+            {heroImgs.length > 0 && <div className="thumbs sm">{heroImgs.map((y) => (
+              <div className="thumb" key={y.k}><RefImg src={y.local || '/api/files/' + y.id} onZoom={onZoom} />{y.busy && <span className="busy">{busyText(y)}</span>}
+                <button type="button" className="x" aria-label={y.busy ? '올리기 취소' : '상품 이미지 빼기'} onClick={() => removeImg(y)}>✕</button></div>
+            ))}</div>}
+          </>)}
+          {errs[id] && <span className="err">{errs[id]}</span>}
+        </div>
+      </div>
+    );
+  };
+  /* 피그마 주소 + [파일 첨부](PDF · 엑셀 · JPG 등, 이미지도 파일 줄로) */
+  const srcRow = () => src && (
+    <div className={'cp-row src' + (srcOver === 'src' ? ' over' : '')} {...dropRow('src', (list) => at.add(list, { asFile: true }))}>
+      <label htmlFor="f-files">{src.label}{who(['디자인'])}</label>
+      <div className="cp-in">
+        <textarea id="f-files" rows={1} placeholder={src.ph} value={f.files} onChange={(e) => { set('files', e.target.value); fitTa(e.target); }} />
+        <div className="cp-att">
+          <button type="button" className="btn sm att-btn" onClick={() => srcRef.current?.click()}><Icon name="clip" size={16} />파일 첨부</button>
+          <span className="hint hint-long">{src.note}</span>
+        </div>
+        <input type="file" ref={srcRef} multiple hidden onChange={(e) => { at.add([...e.target.files], { asFile: true }); e.target.value = ''; }} />
+        <FileRows files={at.files} onRemove={(y) => at.removeFile(y, !editing)} />
+      </div>
+    </div>
+  );
+  const cpBox = (key, rows, { head, withSrc, hint } = {}) => (
+    <div className="f full" id={key === 'cp' ? 'cp-field' : key} key={key}>
+      {/* * 안내 (12-09 사용자: "* 들어간 건 필수 항목이다라는 것도") — 설명 글 보기를 꺼도 늘 보임 */}
+      {head && <div className="f-row"><span className="lbl" id="cp-lbl">{cfg.plan.label}</span>
+        {/* 필수 칸이 없으면(VMD — 12-11) 안 보임 */}
+        {cpShown.some((x) => copyReq(x, fTeams, f.type, items)) && <span className="cp-reqnote"><span className="req">*</span> 표시는 필수 항목이에요</span>}</div>}
+      <div className="cp-list" role="group" aria-label={head ? undefined : '기획안 내용'} aria-labelledby={head ? 'cp-lbl' : undefined}>
+        {rows.map(cpRow)}
+        {withSrc && srcRow()}
+      </div>
+      {hint && <span className="hint hint-long">{cfg.copy.hint}</span>}
+    </div>
   );
 
   return (
@@ -843,54 +936,10 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
             </>) })}
             {cfg.target && <div className="f full"><label htmlFor="f-target">{cfg.target.label}</label>
               <input type="text" id="f-target" placeholder={cfg.target.ph} value={f.target} onChange={(e) => set('target', e.target.value)} /></div>}
-            {cfg.copy && (
-              <div className="f full" id="cp-field">
-                {/* * 안내 (12-09 사용자: "* 들어간 건 필수 항목이다라는 것도") — 설명 글 보기를 꺼도 늘 보임 */}
-                <div className="f-row"><span className="lbl" id="cp-lbl">{cfg.plan.label}</span>
-                  {/* 필수 칸이 없으면(VMD — 12-11) 안 보임 */}
-                  {cpShown.some((x) => copyReq(x, fTeams, f.type, items)) && <span className="cp-reqnote"><span className="req">*</span> 표시는 필수 항목이에요</span>}</div>
-                <div className="cp-list" role="group" aria-labelledby="cp-lbl">
-                  {cpShown.map((x) => {
-                    const id = 'cp-' + x.k;
-                    return (
-                      <div className={'cp-row' + (x.k === COPY_ETC.k ? ' etc' : '') + (errs[id] ? ' invalid' : '')} key={x.k}>
-                        <label htmlFor={id}>{x.label}{copyReq(x, fTeams, f.type, items) && <span className="req">*</span>}</label>
-                        <div className="cp-in">
-                          {x.ui === 'period' ? <PeriodCell id={id} value={cp[x.k]} invalid={!!errs[id]} onChange={(v) => setCp(x.k, v)} />
-                            : x.ui === 'list' ? <ListCell id={id} label={x.label} ph={x.ph} value={cp[x.k]} onChange={(v) => setCp(x.k, v)} />
-                            : x.ui === 'short' ? <input type="text" id={id} className="cp-short" placeholder={x.ph} value={cp[x.k] || ''} aria-invalid={errs[id] ? true : undefined} onChange={(e) => setCp(x.k, e.target.value)} />
-                            : <textarea id={id} rows={1} placeholder={x.ph} value={cp[x.k] || ''} aria-required={copyReq(x, fTeams, f.type, items) || undefined} aria-invalid={errs[id] ? true : undefined} onChange={(e) => { setCp(x.k, e.target.value); fitTa(e.target); }} />}
-                          {x.hint && <span className="hint">{x.hint}</span>}
-                          {errs[id] && <span className="err">{errs[id]}</span>}
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {/* 기획안 칸 맨 아래(대표 상품 · 예전 글이면 '문구 · 카피' 다음) = 기획안 · 원본 자료 — 피그마 주소 + [파일 첨부](PDF · 엑셀 · JPG 등, 이미지도 파일 줄로) */}
-                  {src && (
-                    <div
-                      className={'cp-row src' + (srcOver ? ' over' : '')}
-                      onDragOver={(e) => { e.preventDefault(); setSrcOver(true); }}
-                      onDragLeave={() => setSrcOver(false)}
-                      onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setSrcOver(false); at.add(droppedFiles(e.dataTransfer, toast), { asFile: true }); }}
-                    >
-                      <label htmlFor="f-files">{src.label}</label>
-                      <div className="cp-in">
-                        <textarea id="f-files" rows={1} placeholder={src.ph} value={f.files} onChange={(e) => { set('files', e.target.value); fitTa(e.target); }} />
-                        <div className="cp-att">
-                          <button type="button" className="btn sm att-btn" onClick={() => srcRef.current?.click()}><Icon name="clip" size={16} />파일 첨부</button>
-                          <span className="hint hint-long">{src.note}</span>
-                        </div>
-                        <input type="file" ref={srcRef} multiple hidden onChange={(e) => { at.add([...e.target.files], { asFile: true }); e.target.value = ''; }} />
-                        <FileRows files={at.files} onRemove={(y) => at.removeFile(y, !editing)} />
-                      </div>
-                    </div>
-                  )}
-                </div>
-                <span className="hint hint-long">{cfg.copy.hint}</span>
-              </div>
-            )}
-            {cfg.copy ? [refsPart, planEd] : [planEd, refsPart] /* 키로 자리만 바꿈 — 팀을 바꿔도 편집기 글이 안 날아감 */}
+            {/* 키로 자리만 바꿈 — 팀을 바꿔도 편집기 글이 안 날아감 */}
+            {!cfg.copy ? [planEd, refsPart]
+              : split ? [partHead('디자인'), cpBox('cp', parts.first, { head: true }), planEd, cpBox('cp-rest', parts.rest, { withSrc: true }), refsPart, partHead('개발'), cpBox('cp-dev-box', parts.dev, { hint: true })]
+              : [cpBox('cp', cpShown, { head: true, withSrc: true, hint: true }), refsPart, planEd]}
           </div>
         ))}
 

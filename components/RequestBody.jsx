@@ -7,10 +7,10 @@ import { MarksBlock } from './MarkEditor';
 import { FileList } from './Attach';
 import { RefList } from './RefProjects';
 import { sanitizeHtml } from '@/lib/client/sanitize';
-import { formOf, aimLabel, copyRows, stampText, typeText, itemName, itemFixed, itemQty, itemsTotal, byStores, storeName, PAGE_URL } from '@/lib/shared/forms';
+import { formOf, aimLabel, copyRows, copyAll, splitOn, splitFields, byOf, stampText, typeText, itemName, itemFixed, itemQty, itemsTotal, byStores, storeName, PAGE_URL } from '@/lib/shared/forms';
 import { fmt } from '@/lib/shared/dates';
 import { chList, LIVE_BY_STAFF } from '@/lib/shared/model';
-import { teamsOf } from '@/lib/shared/constants';
+import { teamsOf, teamColor } from '@/lib/shared/constants';
 import { shopNo } from '@/lib/shared/shop';
 
 function linkify(txt) {
@@ -40,7 +40,7 @@ function KV({ pairs }) {
   if (!rows.length) return null;
   return (
     <dl className="kv">
-      {rows.map(([k, v, link, at, cls]) => [<dt key={k + 't'} className={cls || undefined}>{k}</dt>, <dd key={k + 'd'} className={cls || undefined}>{link ? linkify(v) : v}{at && <small className="kv-at">{at}</small>}</dd>])}
+      {rows.map(([k, v, link, at, cls, id]) => [<dt key={(id || k) + 't'} className={cls || undefined}>{k}</dt>, <dd key={(id || k) + 'd'} className={cls || undefined}>{link ? linkify(v) : v}{at && <small className="kv-at">{at}</small>}</dd>])}
     </dl>
   );
 }
@@ -67,19 +67,39 @@ export default function RequestBody({ r, toast, onZoom, rowMap, onOpen }) {
   const stores = byStores(r.items); // 매장별로 모아 보기 (VMD, 12-28) — 매장마다 포장 · 발송할 때
   const [perStore, setPerStore] = useState(false);
   // 위치 표시가 있는 이미지는 표시와 함께 크게 보이므로 작은 그림에서는 뺌
-  const plainImgs = (r.refImages || []).filter((id) => !(r.marks || []).some((m) => m.src === '/api/files/' + id));
+  const plainImgs = (r.refImages || []).filter((id) => !(r.marks || []).some((m) => m.src === '/api/files/' + id) && !r.heroImages?.includes(id));
+  const refN = (r.refImages || []).filter((id) => !r.heroImages?.includes(id)).length;
   const tl = teamsOf(r);
   // 기획안 내용 = 고정 칸(copy 글을 칸으로 나눠 한 줄씩, 12-09) + 그 밖의 내용(자유 글). 예전 자유 글 copy 는 '문구 · 카피' 한 줄
   // 주소는 눌러서 열리게(이벤트페이지 노출상품 URL 등 — 12-09) · 쿠폰 번호 · 노출상품 URL 은 값 아래에 '12/23 15:20 등록'(copyAt)
-  const cpRows = quick ? [] : copyRows(cfg.copy, r.copy).map(([label, v, k]) => [label, v, true, stampText(r.copyAt?.[k])]);
+  const split = !quick && splitOn(cfg, teamsOf(r)); // 디자인 + 개발 — 작성 화면처럼 팀별로 나눔 (12-29)
+  // 두 팀이 같이 보는 칸(혜택 · 가격)만 딱지 — 나머지는 묶음 제목으로 알 수 있음
+  const by = (list) => split && list.length > 1 && <span className="cp-by">{list.map((t) => <i key={t} style={{ '--tc': teamColor(t) }}>{t}</i>)}</span>;
+  const raw = quick ? [] : copyRows(cfg.copy, r.copy);
+  const heroImgs = r.heroImages || []; // 대표 상품 이미지 — '대표 상품' 줄에
+  if (heroImgs.length && !raw.some((x) => x[2] === 'hero')) raw.push(['대표 상품', '', 'hero']);
+  const cpRow = ([label, v, k]) => [split ? <>{label}{by(byOf(copyAll(cfg.copy).find((x) => x.k === k)))}</> : label, k === 'hero' && heroImgs.length ? <>
+    {linkify(v)}
+    <div className="thumbs sm">{heroImgs.map((id) => <div className="thumb" key={id}><RefImg src={'/api/files/' + id} onZoom={onZoom} /></div>)}</div>
+  </> : v, !(k === 'hero' && heroImgs.length), stampText(r.copyAt?.[k]), '', k];
+  const cpRows = raw.map(cpRow);
+  const parts = split ? splitFields(cfg, raw.map((x) => ({ ...copyAll(cfg.copy).find((y) => y.k === x[2]), row: cpRow(x) }))) : null;
   // 기획안 · 원본 자료(12-09 — 디자인 · VMD): 링크(files) + 첨부 파일(refFiles)을 기획안 칸 바로 아래 한 줄로. 개발 · 간단 요청은 예전 자리
   const src = !quick && cfg.copy && cfg.source;
   const srcRow = src && (r.files || r.refFiles?.length) ? [[src.label, <>
     {r.files && <div>{linkify(r.files)}</div>}
     {!!r.refFiles?.length && <FileList files={r.refFiles} toast={toast} />}
-  </>]] : [];
+  </>, false, '', '', 'src']] : [];
   const hasDoc = !!(r.planHtml || r.plan);
-  const plan = (hasDoc || cpRows.length || srcRow.length) ? (
+  const rowsOf = (list) => list.map((x) => x.row);
+  const plan = split && (hasDoc || cpRows.length || srcRow.length) ? [
+    <div className="fp-sec" key="plan"><h4>{cfg.split.parts.디자인.title}</h4>
+      <KV pairs={rowsOf(parts.first)} />
+      {hasDoc && <><p className="fp-cap">{cfg.split.plan}</p><PlanDoc r={r} onZoom={onZoom} /></>}
+      {(parts.rest.length > 0 || srcRow.length > 0) && <div className={hasDoc ? 'fp-after' : undefined}><KV pairs={[...rowsOf(parts.rest), ...srcRow]} /></div>}
+    </div>,
+    parts.dev.length > 0 && <div className="fp-sec" key="plan-dev"><h4>{cfg.split.parts.개발.title}</h4><KV pairs={rowsOf(parts.dev)} /></div>,
+  ] : (hasDoc || cpRows.length || srcRow.length) ? (
     <div className="fp-sec" key="plan"><h4>{quick ? '할 일' : cfg.plan.label}</h4>
       <KV pairs={[...cpRows, ...srcRow]} />
       {hasDoc && (cpRows.length > 0 || srcRow.length > 0) && <p className="fp-cap">{cfg.plan.more || '그 밖의 내용'}</p>}
@@ -159,9 +179,9 @@ export default function RequestBody({ r, toast, onZoom, rowMap, onOpen }) {
       {quick && (r.where || r.now || r.change) && <div className="fp-sec"><KV pairs={[['어디', r.where], ['지금', r.now], ['바꿀 것', r.change]]} /></div>}
       {quick ? aim : plan}
       {!cfg.byStore && items}
-      {(!!r.refImages?.length || (!src && !!r.refFiles?.length) || r.ref) && (
+      {(refN > 0 || (!src && !!r.refFiles?.length) || r.ref) && (
         <div className="fp-sec">
-          <h4>{[r.refImages?.length || r.ref ? (quick ? '캡처' : cfg.refs.short) : '', !src && r.refFiles?.length ? `첨부 파일 ${r.refFiles.length}개` : ''].filter(Boolean).join(' · ')}</h4>
+          <h4>{[refN || r.ref ? (quick ? '캡처' : cfg.refs.short) : '', !src && r.refFiles?.length ? `첨부 파일 ${r.refFiles.length}개` : ''].filter(Boolean).join(' · ')}</h4>
           {!!r.marks?.length && <MarksBlock marks={r.marks} onZoom={onZoom} />}
           {plainImgs.length > 0 && (
             <div className="thumbs" style={{ marginTop: r.marks?.length ? 10 : 0, marginBottom: r.ref ? 12 : 0 }}>

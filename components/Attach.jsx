@@ -21,8 +21,9 @@ export function useAttach({ role, toast, imgWord = '이미지', maxImg = MAX_IMG
   const stopAll = () => [...now.current.imgs, ...now.current.files].forEach((x) => x.ctl?.abort());
   useEffect(() => stopAll, []); // 창을 닫으면 올리던 것도 멈춤
 
+  // hero = '대표 상품' 칸에서 올린 이미지 (12-29 — 레퍼런스와 따로 보임)
   // asFile = 이미지도 썸네일 말고 파일 줄로 (프로젝트 요청서 '기획안 · 원본 자료' 칸 — 기획안 JPG 등, 12-09)
-  async function add(list, { asFile = false } = {}) {
+  async function add(list, { asFile = false, hero = false } = {}) {
     const all = [...(list || [])];
     if (!all.length) return;
     const isImg = (f) => !asFile && isImageFile(f);
@@ -44,7 +45,7 @@ export function useAttach({ role, toast, imgWord = '이미지', maxImg = MAX_IMG
     if (say.length) toast(say.join(' '));
     if (!jobs.length) return;
     // 먼저 모두 줄에 세우고 하나씩 올림 — 아직 차례가 안 온 파일도 보이고, 다 올라가기 전엔 보내지지 않음
-    const ims = jobs.filter((j) => j.img).map((j) => ({ k: j.k, id: null, local: j.local, busy: true, pct: 0, ctl: j.ctl }));
+    const ims = jobs.filter((j) => j.img).map((j) => ({ k: j.k, id: null, local: j.local, busy: true, pct: 0, ctl: j.ctl, ...(hero ? { hero } : {}) }));
     const fls = jobs.filter((j) => !j.img).map((j) => ({ k: j.k, id: null, name: j.file.name, size: j.file.size, busy: true, pct: 0, ctl: j.ctl }));
     now.current = { imgs: [...now.current.imgs, ...ims], files: [...now.current.files, ...fls] };
     if (ims.length) setImgs((c) => [...c, ...ims]);
@@ -84,7 +85,7 @@ export function useAttach({ role, toast, imgWord = '이미지', maxImg = MAX_IMG
 
 /* 저장된 요청서 → 첨부 목록 (고치기 · 임시저장 되살리기) */
 export const attachOf = (d) => ({
-  imgs: (d?.refImages || []).map((id) => ({ k: id, id })),
+  imgs: (d?.refImages || []).map((id) => ({ k: id, id, ...(d.heroImages?.includes(id) ? { hero: true } : {}) })),
   files: (d?.refFiles || []).filter((x) => x?.id).map((x) => ({ k: x.id, id: x.id, name: x.name, size: x.size })),
 });
 
