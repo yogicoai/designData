@@ -149,6 +149,7 @@ export default function RichEditor({ ref, onChange, toast, onZoom, placeholder }
     const t = ED().querySelector('table[data-new]');
     if (t) {
       t.removeAttribute('data-new');
+      t.scrollIntoView({ block: 'nearest' }); // 화면 아래에 들어가면 안 들어간 것처럼 보임
       const cell = t.querySelector('td,th');
       if (cell) {
         const rg = document.createRange(); rg.selectNodeContents(cell); rg.collapse(true);
@@ -373,6 +374,31 @@ export default function RichEditor({ ref, onChange, toast, onZoom, placeholder }
               ))}
             </div>
           )}
+          {/* 도구 줄은 스크롤하면 위에 붙어 따라옴 — 이 창도 그 안에 둬야 늘 [표] 버튼 바로 아래에 뜸 */}
+          {picker && (
+            <div className="tblpick" role="dialog" aria-label="표 크기 선택" style={{ left: picker.left, top: picker.top }}>
+              <div className="tp-grid">
+                {Array.from({ length: 6 }, (_, ri) =>
+                  Array.from({ length: 8 }, (_, ci) => {
+                    const r = ri + 1, c = ci + 1;
+                    return (
+                      <button
+                        key={r + '-' + c}
+                        type="button"
+                        aria-label={`${r}행 ${c}열`}
+                        className={r <= picker.r && c <= picker.c ? 'on' : undefined}
+                        onMouseEnter={() => setPicker((p) => ({ ...p, r, c }))}
+                        onFocus={() => setPicker((p) => ({ ...p, r, c }))}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => insertTable(r, c)}
+                      />
+                    );
+                  }),
+                )}
+              </div>
+              <div className="tp-lbl">{picker.r ? `${picker.r}행 × ${picker.c}열` : '표 크기 선택'}</div>
+            </div>
+          )}
         </div>
         {linkOpen && (
           <div className="linkbar">
@@ -413,30 +439,6 @@ export default function RichEditor({ ref, onChange, toast, onZoom, placeholder }
           onMouseDown={onEdMouseDown}
           onClick={(e) => { if (e.target.tagName === 'IMG') onZoom?.(e.target.src); }}
         />
-        {picker && (
-          <div className="tblpick" role="dialog" aria-label="표 크기 선택" style={{ left: picker.left, top: picker.top }}>
-            <div className="tp-grid">
-              {Array.from({ length: 6 }, (_, ri) =>
-                Array.from({ length: 8 }, (_, ci) => {
-                  const r = ri + 1, c = ci + 1;
-                  return (
-                    <button
-                      key={r + '-' + c}
-                      type="button"
-                      aria-label={`${r}행 ${c}열`}
-                      className={r <= picker.r && c <= picker.c ? 'on' : undefined}
-                      onMouseEnter={() => setPicker((p) => ({ ...p, r, c }))}
-                      onFocus={() => setPicker((p) => ({ ...p, r, c }))}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => insertTable(r, c)}
-                    />
-                  );
-                }),
-              )}
-            </div>
-            <div className="tp-lbl">{picker.r ? `${picker.r}행 × ${picker.c}열` : '표 크기 선택'}</div>
-          </div>
-        )}
       </div>
       <input
         type="file"
