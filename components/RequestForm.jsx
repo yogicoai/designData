@@ -657,7 +657,7 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
         <p className="hint hint-long">예전에 진행한 요청을 골라 두면, 담당자가 눌러서 그 요청과 시안을 바로 볼 수 있어요.</p>
         <RefPicker value={f.refReqs || []} onChange={(v) => set('refReqs', v)} rows={rows || []} rowMap={rowMap} selfId={editing?.id || ''} /></div>}
       {!src && <div className="f full"><label htmlFor="f-files">기획안 · 원본 자료 링크</label>
-        <textarea id="f-files" style={{ minHeight: 64 }} placeholder={cfg.filesPh} value={f.files} onChange={(e) => set('files', e.target.value)} /></div>}
+        <textarea id="f-files" style={{ minHeight: 64 }} placeholder={cfg.filesPhBy?.[f.type] || cfg.filesPh} value={f.files} onChange={(e) => set('files', e.target.value)} /></div>}
     </Fragment>
   );
 
@@ -932,7 +932,7 @@ export default function RequestForm({ active, openN, me, roster, rows, rowMap, e
           <div className="fields">
             {cfg.goal && F({ id: 'f-goal', cls: 'full', children: (<>
               <label htmlFor="f-goal">{cfg.goal.label}<span className="req">*</span></label>
-              <textarea id="f-goal" placeholder={cfg.goal.ph} value={f.goal} onChange={(e) => set('goal', e.target.value)} />
+              <textarea id="f-goal" placeholder={cfg.goal.phBy?.[f.type] || cfg.goal.ph} value={f.goal} onChange={(e) => set('goal', e.target.value)} />
             </>) })}
             {cfg.target && <div className="f full"><label htmlFor="f-target">{cfg.target.label}</label>
               <input type="text" id="f-target" placeholder={cfg.target.ph} value={f.target} onChange={(e) => set('target', e.target.value)} /></div>}

@@ -1732,7 +1732,8 @@ a.af-name:hover { color: var(--brand-ink); text-decoration: underline; }
 /* ── 요청 목록 ── */
 .lv-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 12px; }
 .lv-n { font-size: 13.5px; color: var(--faint); }
-.empty-act { display: flex; justify-content: center; margin-top: 16px; }
+.empty-act { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
+.who-note { flex-basis: 100%; font-size: 13px; color: var(--muted); } /* 담당 팀 — [내 요청]에 무엇이 들어 있는지 */
 
 /* ── 내 업무 (담당 팀) — 상태 6칸이 곧 거르개 ── */
 .mw-teams { margin-bottom: 14px; }

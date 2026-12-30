@@ -253,7 +253,7 @@ function DrawerBody({ row, me, roster, onClose, onEdit, onAlert, refresh, onRead
           {/* 요청서 */}
           <div className="fp-panel" role="tabpanel" hidden={tab !== 'body'}>
             <Sec title="요청서" guide={`${josa(r.name, '이')} 보낸 내용이에요.\n고친 곳은 ‘진행 기록’에 날짜와 함께 남아요.`}>
-              <RequestBody r={whole} toast={toast} onZoom={onZoom} rowMap={rowMap} onOpen={onOpen} />
+              <RequestBody r={whole} devFirst={work && (split ? tk : me.staff) === '개발'} toast={toast} onZoom={onZoom} rowMap={rowMap} onOpen={onOpen} />
             </Sec>
           </div>
 

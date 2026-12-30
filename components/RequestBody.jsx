@@ -61,7 +61,7 @@ function PlanDoc({ r, onZoom }) {
   return <div ref={ref} className={'doc doc-view doc-panel' + (r.planHtml ? '' : ' plain')} />;
 }
 
-export default function RequestBody({ r, toast, onZoom, rowMap, onOpen }) {
+export default function RequestBody({ r, toast, onZoom, rowMap, onOpen, devFirst }) {
   const cfg = formOf(r.team);
   const quick = r.kind === 'quick';
   const stores = byStores(r.items); // 매장별로 모아 보기 (VMD, 12-28) — 매장마다 포장 · 발송할 때
@@ -92,14 +92,16 @@ export default function RequestBody({ r, toast, onZoom, rowMap, onOpen }) {
   </>, false, '', '', 'src']] : [];
   const hasDoc = !!(r.planHtml || r.plan);
   const rowsOf = (list) => list.map((x) => x.row);
-  const plan = split && (hasDoc || cpRows.length || srcRow.length) ? [
+  const secs = split && (hasDoc || cpRows.length || srcRow.length) ? [
     <div className="fp-sec" key="plan"><h4>{cfg.split.parts.디자인.title}</h4>
       <KV pairs={rowsOf(parts.first)} />
       {hasDoc && <><p className="fp-cap">{cfg.split.plan}</p><PlanDoc r={r} onZoom={onZoom} /></>}
       {(parts.rest.length > 0 || srcRow.length > 0) && <div className={hasDoc ? 'fp-after' : undefined}><KV pairs={[...rowsOf(parts.rest), ...srcRow]} /></div>}
     </div>,
     parts.dev.length > 0 && <div className="fp-sec" key="plan-dev"><h4>{cfg.split.parts.개발.title}</h4><KV pairs={rowsOf(parts.dev)} /></div>,
-  ] : (hasDoc || cpRows.length || srcRow.length) ? (
+  ] : null;
+  // 개발 담당이 보면 '개발에 필요한 내용'부터 (12-30)
+  const plan = secs ? (devFirst ? secs.reverse() : secs) : (hasDoc || cpRows.length || srcRow.length) ? (
     <div className="fp-sec" key="plan"><h4>{quick ? '할 일' : cfg.plan.label}</h4>
       <KV pairs={[...cpRows, ...srcRow]} />
       {hasDoc && (cpRows.length > 0 || srcRow.length > 0) && <p className="fp-cap">{cfg.plan.more || '그 밖의 내용'}</p>}

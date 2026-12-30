@@ -2,12 +2,12 @@
 /* 일정표 — 달력 / 타임라인. 디자인 · VMD · 개발 막대가 함께 보임
    12-07: 막대 색 = 담당자가 고른 대표 색 > 요청 팀 색 (lib/shared/colors.js — 같은 팀 사람끼리 나뉘어 보이게). 담당 팀은 범례 옆 [색 바꾸기]
    12-04 피드백: 막대 = 연한 팀 색 바탕 + 진한 글자(다른 화면과 같은 톤). 완료도 색 · 담당자 이름은 그대로 두고 ✓ 와 취소선만.
-   보류 = 흰 바탕 + 팀 색 점선. 빨강 · 주황은 쓰지 않음(급한 것에만). [내 요청만] 으로 내가 올린 것만 볼 수 있음 */
+   보류 = 흰 바탕 + 팀 색 점선. 빨강 · 주황은 쓰지 않음(급한 것에만). [내 요청만] = 피드 · 요청 목록의 [내 요청]과 같은 기준(model.js isMine) */
 import { useEffect, useState } from 'react';
 import { Chip, Icon } from './ui';
 import { TEAMS, TEAM_MAP, teamColor } from '@/lib/shared/constants';
 import { barColorOf, colorOfName, peopleWithColor } from '@/lib/shared/colors';
-import { isDropped, statusLabel, liveWord } from '@/lib/shared/model';
+import { isDropped, isMine, statusLabel, liveWord } from '@/lib/shared/model';
 import { WD, pad, ymd, parse, fmt, todayStr, firstOfMonth } from '@/lib/shared/dates';
 
 const barColor = barColorOf;
@@ -155,7 +155,7 @@ function Timeline({ month, rows, onOpen }) {
   );
 }
 
-export default function ScheduleView({ rows, onOpen, onColors }) {
+export default function ScheduleView({ rows, me, onOpen, onColors }) {
   const [mode, setMode] = useState('cal'); // 들어올 때는 항상 달력부터 (11-17)
   const [month, setMonth] = useState(() => firstOfMonth());
   const [whoSel, setWhoSel] = useState('');
@@ -165,7 +165,7 @@ export default function ScheduleView({ rows, onOpen, onColors }) {
   const whoOk = (x) => { if (!whoSel) return true; return whoSel === '__none' ? !x.who : x.who === whoSel || coTeams(x).some((t) => TEAM_MAP[t]?.person === whoSel); };
   const teamPeople = TEAMS.map((t) => t.person);
   const others = [...new Set(rows.map((x) => x.who).filter((w) => w && !teamPeople.includes(w)))];
-  const ids = rows.filter((x) => !isDropped(x.s) && x.live && whoOk(x) && (!mineOnly || x.r.mine));
+  const ids = rows.filter((x) => !isDropped(x.s) && x.live && whoOk(x) && (!mineOnly || isMine(x, me)));
   const empty = mineOnly ? '이 달에 잡힌 내 요청이 없어요' : whoSel ? '이 담당자의 작업이 이 달에는 없어요' : '이 달에 잡힌 작업이 없어요';
   const y = month.getFullYear(), m = month.getMonth();
 

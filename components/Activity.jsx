@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon, RefImg } from './ui';
 import { Avatar } from './FeedView';
 import MarkEditor, { MarksBlock, replaceMarks, startOf } from './MarkEditor';
+import { teamsOf } from '@/lib/shared/constants';
 import { canHideEvent, describeEvent, isBig } from '@/lib/shared/history';
 import { revTag, revWaiting } from '@/lib/shared/revs';
 import { roundTitle } from '@/lib/shared/model';
@@ -79,8 +80,8 @@ export function Composer({ r, s, me, toast, onZoom, onPosted, ask, mode, res, se
   const sendMode = mode === 'send';
   const closed = s === 'withdrawn' || s === 'cancel';
   const [text, setText] = useState('');
-  const [url, setUrl] = useState(''); // 협업 요청(팀마다 따로 · 12-10) — 각자 진행한 결과를 볼 주소 (선택)
-  const urlOn = sendMode && !!r.inSplit;
+  const [url, setUrl] = useState(''); // 결과를 볼 주소 (선택) — 협업 요청은 팀마다(12-10) · 개발이 맡은 요청은 혼자든 간단 요청이든 늘(12-30)
+  const urlOn = sendMode && (!!r.inSplit || teamsOf(r).includes('개발'));
   const at = useAttach({
     role: 'fb', toast, imgWord: '캡처', maxImg: MAX_IMG, maxFiles: MAX_POST_FILES,
     // 붙인 캡처는 올라가자마자 표시 화면으로 (말 대신 이미지 위에 '이 부분')
@@ -344,7 +345,7 @@ export function RevItem({ r, p, me, reload, toast, onZoom, nested }) {
   );
 }
 
-/* 보낼 때 남긴 '확인할 주소' (협업 요청 · 12-10) — http(s) 주소만 링크, 그 밖엔 글로 */
+/* 보낼 때 남긴 '확인할 주소' (협업 · 개발 요청) — http(s) 주소만 링크, 그 밖엔 글로 */
 export function SendUrl({ url }) {
   const ok = /^https?:\/\//i.test(url);
   return (

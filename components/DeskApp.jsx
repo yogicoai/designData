@@ -26,9 +26,10 @@ import { store, HINTS_KEY, HINTS_DEFAULT } from '@/lib/client/store';
 import { registerSW, pushStatus, enablePush, disablePush, syncPush, currentEndpoint } from '@/lib/client/push';
 import { SCOPES, teamOf, teamsOf } from '@/lib/shared/constants';
 import { monthKey } from '@/lib/shared/dates';
-import { statusOf, stageOf, liveOf, liveTbd, startOf, draftOf, assigneeOf, safeName, isOpenStatus } from '@/lib/shared/model';
+import { statusOf, stageOf, liveOf, liveTbd, startOf, draftOf, assigneeOf, safeName, isOpenStatus, isMine } from '@/lib/shared/model';
 
 const POLL_MS = 15000;
+const WHOSE0 = { feed: 'mine', list: 'mine' }; // [내 요청 | 전체] 처음 값
 const VIEWS = ['feed', 'mine', 'list', 'schedule', 'archive', 'report']; // mine · archive = 담당 팀만, report = 리포트(담당 팀 · 마스터 · 임원). 요청서 작성은 팝업(#new 로 와도 팝업)
 const ASK_KEY = 'drq-push-ask'; // '알림 켜기' 안내를 닫은 날
 
@@ -257,7 +258,11 @@ export default function DeskApp() {
     return { r, rv, s: statusOf(r, rv), st: stageOf(r, rv), live: liveOf(r, rv), tbd: liveTbd(r, rv), start: startOf(r, rv), draft: draftOf(r, rv), who, team, teams: teams.length ? teams : team ? [team] : [] };
   }), [data]);
   const rowMap = useMemo(() => new Map(rows.map((x) => [x.r.id, x])), [rows]);
-  const nOpen = rows.filter((x) => isOpenStatus(x.s)).length;
+  const nOpen = rows.filter((x) => isOpenStatus(x.s) && isMine(x, me)).length; // 요청 목록 탭 숫자 — 열면 먼저 보이는 [내 요청] 기준 (12-29)
+  /* 피드 · 요청 목록의 [내 요청 | 전체] — 처음엔 늘 내 요청 (12-29 사용자: "다른 사람 것까지 처음부터 볼 필요는 없으니").
+     고른 건 앱을 열어 둔 동안만 남고(탭을 옮겨 다녀도), 로고 · 계정을 바꿈 · 요청자 화면으로 보기에서 다시 내 요청 */
+  const [whose, setWhose] = useState(WHOSE0);
+  useEffect(() => { setWhose(WHOSE0); }, [me.uid, asReq, home]);
 
   /* ---------- 알림함 ---------- */
   const onNoticeRead = useCallback(() => { refresh(); }, [refresh]); // 요청을 열어 확인 처리됐으면 알림함 숫자 갱신
@@ -451,10 +456,10 @@ export default function DeskApp() {
         )}
         <div className="banner" hidden={!banner}>{banner}</div>
         <main>
-          {view === 'feed' && <FeedView key={'f' + home} rows={rows} me={me} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} toast={toast} onChanged={() => refresh(true)} onZoom={zoomTo} />}
+          {view === 'feed' && <FeedView key={'f' + home} rows={rows} me={me} who={whose.feed} onWho={(feed) => setWhose((c) => ({ ...c, feed }))} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} toast={toast} onChanged={() => refresh(true)} onZoom={zoomTo} />}
           {view === 'mine' && <MyWorkView key={'m' + home} rows={rows} me={me} loaded={data.loaded} onOpen={openDrawer} />}
-          {view === 'list' && <ListView key={'l' + home} rows={rows} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} />}
-          {view === 'schedule' && <ScheduleView key={'s' + home} rows={rows} onOpen={openDrawer} onColors={me.isAdmin ? () => setPanel('colors') : null} />}
+          {view === 'list' && <ListView key={'l' + home} rows={rows} me={me} who={whose.list} onWho={(list) => setWhose((c) => ({ ...c, list }))} loaded={data.loaded} onOpen={openDrawer} onCompose={openCompose} />}
+          {view === 'schedule' && <ScheduleView key={'s' + home} rows={rows} me={me} onOpen={openDrawer} onColors={me.isAdmin ? () => setPanel('colors') : null} />}
           {view === 'archive' && me.isAdmin && <ArchiveView key={'a' + home} rows={rows} onOpen={openDrawer} onExport={onExport} />}
           {view === 'report' && me.report && <ReportView key={'r' + home} onOpen={openDrawer} />}
         </main>

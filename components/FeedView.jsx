@@ -1,16 +1,16 @@
 'use client';
 /* 피드 — 첫 화면 (2026-12-02 Flow 처럼 · 2026-12-04 피드백으로 간단하게)
-   요청이 지금 어디까지 왔는지만 보임: [전체 | 내 요청] · 보기 · 팀 → 카드(요청자 · 제목 · 일정 · 진행 5칸).
+   요청이 지금 어디까지 왔는지만 보임: [내 요청 | 전체] · 보기 · 팀 → 카드(요청자 · 제목 · 일정 · 진행 5칸).
    [업무 요청하기]는 어느 화면에서나 보이게 머리(DeskApp — 프로필 밑, 스크롤하면 탭 줄에 작은 버튼)에, 사용 방법은 '?' 창(GuideModal)으로 옮김.
    댓글은 마지막 하나만 보이고 '댓글 N개 모두 보기'를 누르면 카드 아래에 다 펼침(팝업 안 엶 — 12-04 오후 피드백 2번).
    완료된 카드는 연초록(12-02 사용자) */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Icon, Chip } from './ui';
 import { ReqTags } from './RequestRow';
 import { teamColor, TEAMS, TEAM_MAP } from '@/lib/shared/constants';
 import { solidOn } from '@/lib/shared/colors';
 import { parse, fmt, fmtKst } from '@/lib/shared/dates';
-import { isDropped, isOpenStatus, roundTitle, LIVE_BY_STAFF, stageOf, statusOf } from '@/lib/shared/model';
+import { isDropped, isOpenStatus, isMine, mineNote, roundTitle, LIVE_BY_STAFF, stageOf, statusOf } from '@/lib/shared/model';
 import { isSplit, trackViews } from '@/lib/shared/track';
 import { formOf } from '@/lib/shared/forms';
 import { catLabel, isRevCat } from '@/lib/shared/posts';
@@ -263,28 +263,25 @@ const GROUPS = [
   { k: 'drop', label: '취소 · 철회된 요청', of: (s) => isDropped(s) },
 ];
 
-export default function FeedView({ rows, me, loaded, onOpen, onCompose, toast, onChanged, onZoom }) {
-  const whoKey = `drq-feed-who:${me?.uid || ''}`;
-  const [who, setWho] = useState(() => (store.get(whoKey) === 'mine' ? 'mine' : 'all')); // 전체 | 내 요청 (이 브라우저에 기억)
+/* who = 'mine'(내 요청) | 'all'(전체) — 처음엔 늘 내 요청 (DeskApp whose · 12-29) */
+export default function FeedView({ rows, me, who, onWho, loaded, onOpen, onCompose, toast, onChanged, onZoom }) {
   // 보기 — 12-10 사용자 "완료된 작업물이 사라짐 · 완료 처리돼서 남아야 하는데 · 완료된 건 아래쪽에, 남은 작업을 위에"
   //   → 기본 = 전체: '진행 중인 요청'(요청 · 진행 · 검토 · 보류)을 위에 모두, '완료된 요청' · '취소 · 철회된 요청'은 그 아래(연초록 완료 카드) · 고른 보기는 이 브라우저에 기억
   const viewKey = `drq-feed-view:${me?.uid || ''}`;
   const [filter, setFilter] = useState(() => { const v = store.get(viewKey); return ['open', 'done', 'all'].includes(v) ? v : 'all'; }); // open | done | all
   const [team, setTeam] = useState('');
   const [months, setMonths] = useState(WINDOW);
-  useEffect(() => { store.set(whoKey, who); }, [whoKey, who]);
   useEffect(() => { store.set(viewKey, filter); }, [viewKey, filter]);
 
-  const nMine = rows.filter((x) => x.r.mine && isOpenStatus(x.s)).length;
-  const list = useMemo(() => rows
-    .filter((x) => {
-      if (who === 'mine' && !x.r.mine) return false;
-      if (team && !(x.teams || [x.team]).includes(team)) return false; // 협업 요청은 두 팀 어느 쪽으로 골라도 보임
-      if (filter === 'open') return !isDropped(x.s) && x.s !== 'done';
-      if (filter === 'done') return x.s === 'done';
-      return true;
-    })
-    .sort((a, b) => actAt(b).localeCompare(actAt(a))), [rows, who, filter, team]);
+  const mine = useMemo(() => rows.filter((x) => isMine(x, me)), [rows, me]);
+  const nMine = mine.filter((x) => isOpenStatus(x.s)).length;
+  const fits = useCallback((x) => {
+    if (team && !(x.teams || [x.team]).includes(team)) return false; // 협업 요청은 두 팀 어느 쪽으로 골라도 보임
+    return filter === 'open' ? isOpenStatus(x.s) : filter === 'done' ? x.s === 'done' : true;
+  }, [team, filter]);
+  const list = useMemo(() => (who === 'mine' ? mine : rows).filter(fits).sort((a, b) => actAt(b).localeCompare(actAt(a))), [rows, mine, who, fits]);
+  const narrowed = (who === 'mine' ? mine : rows).length > 0; // 요청은 있는데 보기 · 팀 때문에 안 보이는 것
+  const nAll = who === 'mine' && !list.length ? rows.filter(fits).length : 0; // 내 요청엔 없고 전체엔 있는 것
   // 묶음 — 진행 중인 요청은 오래돼도 늘 다 보이고(남은 일이라), '이전 2달 더 보기'는 끝난 요청(완료 · 취소 · 철회)에만
   const cutoff = monthsAgo(months);
   const groups = GROUPS.map((g) => {
@@ -308,8 +305,8 @@ export default function FeedView({ rows, me, loaded, onOpen, onCompose, toast, o
       <div className="feed-main">
         <div className="feed-bar">
           <div className="seg" role="group" aria-label="누구의 요청">
-            <button type="button" aria-pressed={who === 'all'} onClick={() => reset(setWho)('all')}>전체</button>
-            <button type="button" aria-pressed={who === 'mine'} onClick={() => reset(setWho)('mine')}>{`내 요청${nMine ? ' ' + nMine : ''}`}</button>
+            <button type="button" aria-pressed={who === 'mine'} onClick={() => reset(onWho)('mine')}>{`내 요청${nMine ? ' ' + nMine : ''}`}</button>
+            <button type="button" aria-pressed={who === 'all'} onClick={() => reset(onWho)('all')}>전체</button>
           </div>
           <select aria-label="보기" value={filter} onChange={(e) => reset(setFilter)(e.target.value)}>
             <option value="open">진행 중인 요청</option>
@@ -323,15 +320,20 @@ export default function FeedView({ rows, me, loaded, onOpen, onCompose, toast, o
               </button>
             ))}
           </div>
+          {who === 'mine' && mineNote(me) && <span className="who-note hint-long">{mineNote(me)}</span>}
         </div>
 
         {!shownN ? (
           <div className="empty feed-empty">
-            <Icon name={list.length || (rows.length && who === 'all') ? 'search' : 'inbox'} size={28} cls="hero" />
-            <b>{!loaded ? '불러오는 중이에요' : older ? `최근 ${months}달 동안 움직인 요청이 없어요` : who === 'mine' && !rows.some((x) => x.r.mine) ? '아직 내가 올린 요청이 없어요' : rows.length ? '조건에 맞는 요청이 없어요' : '아직 올라온 요청이 없어요'}</b>
-            {loaded && (older ? '아래 버튼으로 그 전 요청을 볼 수 있어요.' : rows.length && (who === 'all' || rows.some((x) => x.r.mine)) ? '보기나 팀을 바꿔 보세요.' : (
-              <div className="empty-act"><button type="button" className="btn primary" onClick={() => onCompose()}><Icon name="plus" size={18} />업무 요청하기</button></div>
-            ))}
+            <Icon name={narrowed ? 'search' : 'inbox'} size={28} cls="hero" />
+            <b>{!loaded ? '불러오는 중이에요' : older ? `최근 ${months}달 동안 움직인 요청이 없어요` : narrowed ? '조건에 맞는 요청이 없어요' : who === 'mine' ? (me.staff ? '아직 내 요청이 없어요' : '아직 내가 올린 요청이 없어요') : '아직 올라온 요청이 없어요'}</b>
+            {loaded && (older ? '아래 버튼으로 그 전 요청을 볼 수 있어요.' : narrowed ? '보기나 팀을 바꿔 보세요.' : null)}
+            {loaded && !older && (!narrowed || nAll > 0) && (
+              <div className="empty-act">
+                {!narrowed && <button type="button" className="btn primary" onClick={() => onCompose()}><Icon name="plus" size={18} />업무 요청하기</button>}
+                {nAll > 0 && <button type="button" className="btn" onClick={() => reset(onWho)('all')}>{`전체에서 보기 · ${nAll}건`}</button>}
+              </div>
+            )}
           </div>
         ) : (
           groups.filter((g) => g.items.length).map((g) => (
