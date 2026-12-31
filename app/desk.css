@@ -266,11 +266,12 @@ body.dragging-col, body.dragging-col * { cursor: col-resize !important; -webkit-
 .doc h3 { font-size: 16.5px; font-weight: 700; margin: 12px 0 2px; line-height: 1.4; }
 .doc p { margin: 0 0 3px; }
 .doc ul, .doc ol { margin: 0 0 4px; padding-left: 22px; }
-.doc font[size="1"] { font-size: 11.5px; }
+.doc font[size="1"] { font-size: 12.5px; }
 .doc font[size="2"] { font-size: 13.5px; }
 .doc font[size="3"] { font-size: 15px; }
-.doc font[size="4"] { font-size: 18px; }
-.doc font[size="5"], .doc font[size="6"], .doc font[size="7"] { font-size: 24px; line-height: 1.3; }
+.doc font[size="4"] { font-size: 18px; font-weight: 600; }
+.doc font[size="5"], .doc font[size="6"], .doc font[size="7"] { font-size: 24px; line-height: 1.35; font-weight: 700; letter-spacing: -0.01em; }
+.doc u { text-decoration-thickness: 1px; text-underline-offset: 4px; }
 .doc table { border-collapse: collapse; margin: 8px 0 10px; width: 100%; table-layout: fixed; background: #fff; }
 .doc th, .doc td { border: 1px solid var(--line); padding: 6px 10px; vertical-align: top; text-align: left; overflow-wrap: anywhere; word-break: keep-all; }
 .doc th { background: var(--fill-2); font-weight: 600; }
@@ -282,8 +283,22 @@ body.dragging-col, body.dragging-col * { cursor: col-resize !important; -webkit-
 .doc a { color: var(--brand-ink); }
 .doc > :first-child { margin-top: 0; }
 .doc.plain { white-space: pre-wrap; }
-.doc-view { font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; overflow-x: auto; }
-.doc-panel { background: var(--fill-2); border-radius: var(--r-l); padding: 14px 16px; }
+.doc-view { font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; word-break: keep-all; overflow-x: auto; }
+.doc-panel { background: #fff; border: 1px solid var(--line); border-radius: var(--r-l); padding: 24px 26px; }
+/* 상세의 기획서 글 — lib/client/plan.js 가 줄마다 문단으로 나눔 (12-31) */
+.doc-view p { margin: 0 0 4px; }
+.doc-view .gap { margin-top: 16px; }
+.doc-view hr { margin: 22px 0; }
+.doc-view table { margin: 12px 0; }
+.doc-view > :last-child { margin-bottom: 0; }
+.doc-view .d-label { margin-bottom: 2px; color: var(--brand-ink); font-weight: 700; }
+.doc-view .d-label font { font-size: inherit; }
+.doc-view .d-label em { font-style: normal; }
+.doc-view .d-note { color: var(--muted); }
+.doc-view .d-dash { padding-left: 11px; text-indent: -11px; }
+.doc-view .d-box { border-collapse: separate; border-spacing: 0; }
+.doc-view .d-box td { padding: 14px 16px; border: 0; border-radius: 12px; background: var(--fill); color: var(--fg-2); }
+@media (max-width: 640px) { .doc-panel { padding: 18px 16px; } }
 
 /* ── 상태 칩 · 표시 ── */
 /* 아이콘 + 이름 — 색만으로 나누지 않게 */

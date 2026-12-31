@@ -7,6 +7,7 @@ import { MarksBlock } from './MarkEditor';
 import { FileList } from './Attach';
 import { RefList } from './RefProjects';
 import { sanitizeHtml } from '@/lib/client/sanitize';
+import { tidyPlan } from '@/lib/client/plan';
 import { formOf, aimLabel, copyRows, copyAll, splitOn, splitFields, byOf, stampText, typeText, itemName, itemFixed, itemQty, itemsTotal, byStores, storeName, PAGE_URL } from '@/lib/shared/forms';
 import { fmt } from '@/lib/shared/dates';
 import { chList, LIVE_BY_STAFF } from '@/lib/shared/model';
@@ -52,6 +53,7 @@ function PlanDoc({ r, onZoom }) {
     if (!el) return;
     if (r.planHtml) {
       el.innerHTML = sanitizeHtml(r.planHtml);
+      tidyPlan(el);
       el.querySelectorAll('img').forEach((i) => {
         i.addEventListener('click', () => onZoom(i.src));
         i.addEventListener('error', () => { const s = document.createElement('span'); s.className = 'hint'; s.textContent = '[이미지를 불러올 수 없어요]'; i.replaceWith(s); });
