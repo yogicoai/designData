@@ -36,6 +36,15 @@ const ASK_KEY = 'drq-push-ask'; // '알림 켜기' 안내를 닫은 날
 /* 알림·주소의 ?open=<요청 id> */
 const openParam = (url) => { try { return new URL(url, location.href).searchParams.get('open') || ''; } catch { return ''; } };
 
+/* 브라우저가 설치 창을 안 내줄 때 — 지금 쓰는 브라우저의 방법만 (12-31, 메뉴 이름은 크롬 · 엣지 159 기준) */
+function installHow() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad/.test(ua)) return '공유 버튼을 누르고 ‘홈 화면에 추가’를 눌러 주세요.';
+  if (/Android/.test(ua)) return '브라우저 메뉴(⋮)에서 ‘홈 화면에 추가’를 눌러 주세요.';
+  if (/Firefox/.test(ua)) return '크롬이나 엣지에서 열면 설치할 수 있어요.';
+  return '주소창 오른쪽의 설치 아이콘(모니터 모양)을 눌러 주세요.\n안 보이면 브라우저 메뉴에서 설치해요.\n' + (/Edg\//.test(ua) ? '… → ‘기타 도구’ → ‘앱’ → ‘이 사이트를 앱으로 설치’' : '⋮ → ‘캐스팅, 저장, 공유’ → ‘페이지를 앱으로 설치’');
+}
+
 export default function DeskApp() {
   const [auth, setAuth] = useState('loading'); // loading | login | change | ok
   const [data, setData] = useState({ loaded: false, requests: [], reviews: {}, roster: [], notices: { unread: 0, items: [] } });
@@ -186,7 +195,7 @@ export default function DeskApp() {
       if (outcome === 'accepted') toast('설치했어요. 바탕화면이나 시작 메뉴의 ‘요청 데스크’로 열 수 있어요.');
       return;
     }
-    setAlert({ title: '앱으로 설치하기', msg: '주소창 오른쪽의 설치 아이콘(모니터 모양)을 눌러 주세요.\n안 보이면 브라우저 메뉴(⋮ 또는 …) → ‘앱’ → ‘이 사이트를 앱으로 설치’를 눌러 주세요.\n설치하면 바탕화면 · 작업표시줄에서 바로 열려요.' });
+    setAlert({ title: '앱으로 설치하기', msg: installHow() });
   }
 
   /* ---------- 로그인 · 로그아웃 ---------- */
@@ -520,7 +529,7 @@ export default function DeskApp() {
         </div>
       )}
       {panel === 'colors' && realMe.isAdmin && <ColorModal me={realMe} roster={data.roster} onClose={() => setPanel(null)} onSaved={() => refresh(true)} toast={toast} />}
-      {guide && <GuideModal me={me} rows={rows} onClose={() => setGuide(false)} onOpen={openDrawer} />}
+      {guide && <GuideModal me={me} rows={rows} install={install} onInstall={doInstall} onClose={() => setGuide(false)} onOpen={openDrawer} />}
       {alert && <AlertBox title={alert.title} msg={alert.msg} onClose={() => setAlert(null)} />}
       <Lightbox src={zoom?.src} list={zoom?.list} onNav={(src) => setZoom((z) => (z ? { ...z, src } : z))} onClose={() => setZoom(null)} toast={toast} />
       <Toast msg={toastMsg} />

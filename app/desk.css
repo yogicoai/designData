@@ -1806,10 +1806,11 @@ a.af-name:hover { color: var(--brand-ink); text-decoration: underline; }
 /* 그림은 잘리지 않게 통째로 — 높이는 --h 로 못 박음(그리드 안 % 높이는 안 먹음) */
 .gm-shot { display: grid; place-items: center; height: var(--h); margin: 0 24px; border-radius: var(--r-l); background: var(--fill); overflow: hidden; }
 .gm-shot img { display: block; max-width: 100%; max-height: var(--h); animation: fade-in .18s ease-out; }
-.gm-text { min-height: 128px; padding: 18px 26px 4px; } /* 설명 두 줄까지 같은 높이 — 버튼 자리도 장마다 같게 */
+.gm-text { position: relative; min-height: 128px; padding: 18px 26px 4px; } /* 설명 두 줄까지 같은 높이 — 버튼 자리도 장마다 같게 */
 .gm-n { font-size: 13px; font-weight: 700; color: var(--brand-ink); }
 .gm-text h3 { margin: 2px 0 6px; font-size: 21px; font-weight: 700; letter-spacing: -0.025em; }
 .gm-text p { margin: 0; font-size: 15px; line-height: 1.65; color: var(--fg-2); white-space: pre-line; }
+.gm-inst { position: absolute; top: 20px; right: 24px; }
 .gm-ex { display: grid; gap: 6px; margin: 14px 24px 0; padding: 14px; border-radius: var(--r-l); background: var(--fill-2); }
 .gm-ex-h { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 700; color: var(--fg-2); }
 .gm-ex-h .ico { color: var(--brand); }
@@ -1835,6 +1836,7 @@ a.af-name:hover { color: var(--brand-ink); text-decoration: underline; }
   .gm-ex button { flex-wrap: wrap; }
   .gm-ex button small { flex-basis: 100%; padding-left: 14px; }
   .gm-foot { padding: 14px 16px 0; }
+  .gm-dots button { width: 17px; }
 }
 
 /* ── 업무 요청하기 팝업: 고르기 → 요청서(한 단계씩) → 보냈어요 ── */
